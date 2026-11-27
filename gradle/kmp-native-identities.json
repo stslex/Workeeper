@@ -1270,6 +1270,7 @@
   },
   "app:ios": {
     "io.github.stslex.workeeper.app.ios.IosRuntimeTest": [
+      "directExerciseReadHoldsFirstLeaseThroughChildCleanup",
       "refreshDrainsExactUiAndDatabaseUsersBeforePublishing",
       "navigationOpensDatabaseIndependentRecovery"
     ],

@@ -11,11 +11,9 @@ import io.github.stslex.workeeper.app.common.runtime.UiAdmissionGate
 import io.github.stslex.workeeper.core.core.coroutine.scope.AppScopeLifetime
 import io.github.stslex.workeeper.core.core.images.ImageStorage
 import io.github.stslex.workeeper.core.core.logger.Log
-import io.github.stslex.workeeper.core.core.platform.AppReinitializationHost
 import io.github.stslex.workeeper.core.core.platform.CameraPermission
 import io.github.stslex.workeeper.core.data.database.AppDatabase
 import io.github.stslex.workeeper.core.data.database.buildIosAppDatabase
-import io.github.stslex.workeeper.core.data.database.common.DatabaseAdmission
 import io.github.stslex.workeeper.core.ui.kit.snackbar.SnackbarGenerationTransition
 import io.github.stslex.workeeper.core.ui.kit.snackbar.SnackbarManager
 import kotlinx.coroutines.CancellationException
@@ -25,8 +23,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,11 +77,27 @@ internal class IosRuntime(
 
     override fun releaseUiGeneration(token: AppUiAdmissionToken) = gate.release(token)
 
+    suspend fun <T> withDatabase(
+        expectedGeneration: Int? = null,
+        operation: suspend CoroutineScope.(AppDatabase) -> T,
+    ): T = withContext(Dispatchers.Main.immediate) {
+        val id = expectedGeneration ?: withTimeout(deadlineMillis) {
+            combine(phases, problem) { phase, failure ->
+                check(failure == null && !isDisposed) { "Database recovery pending" }
+                (phase as? AppUiPhase.Generation)?.id
+            }.filterNotNull().first()
+        }
+        useDatabase(id) {
+            val db = checkNotNull(database)
+            withContext(Dispatchers.IO) { operation(db) }
+        }
+    }
+
     private suspend fun <T> useDatabase(id: Int, block: suspend () -> T): T {
         val grant = users.admit(id) ?: throw CancellationException("Retired database user")
         try {
             if (id != currentId()) throw CancellationException("Retired database user")
-            return block()
+            return coroutineScope { block() }
         } finally {
             users.release(grant)
         }
@@ -97,6 +114,8 @@ internal class IosRuntime(
     }
 
     fun retry() = submit()
+
+    fun refresh(generationId: Int) = submit(generationId)
 
     private fun submit(requester: Int? = null, close: Boolean = false) = scope.launch {
         if (close) closing = true
@@ -169,9 +188,9 @@ internal class IosRuntime(
         val next = Generation(++sequence)
         generation = next
         val id = next.id
-        val restart = object : AppReinitializationHost, DatabaseAdmission {
+        val host = object : IosGenerationHost {
             override fun requestReinitialize() {
-                submit(id)
+                refresh(id)
             }
             override suspend fun <T> use(block: suspend () -> T): T = useDatabase(id, block)
         }
@@ -184,7 +203,7 @@ internal class IosRuntime(
             },
             resources = buildIosResourceWrapper(),
             installEpochSource = buildIosInstallEpochSource(),
-            reinitializationHost = restart,
+            generationHost = host,
         )
         SnackbarManager.unfenceResolves()
         phases.value = AppUiPhase.Generation(next.id, next)

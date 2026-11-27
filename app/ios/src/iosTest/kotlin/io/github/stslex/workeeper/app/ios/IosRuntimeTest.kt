@@ -19,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -39,6 +40,57 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class IosRuntimeTest {
+    @Test
+    fun directExerciseReadHoldsFirstLeaseThroughChildCleanup() = onMain {
+        val fixture = IosGraphFixture()
+        val runtime = IosRuntime(StartupImages, { false }, { fixture.database }, deadlineMillis = 500)
+        try {
+            runtime.start()
+            val first = runtime.awaitGeneration()
+            val entered = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            coroutineScope {
+                val reader = async {
+                    runtime.withDatabase { db ->
+                        launch {
+                            entered.complete(Unit)
+                            try {
+                                finish.await()
+                            } finally {
+                                withContext(NonCancellable) { assertNull(db.exerciseDao.getById(Uuid.NIL)) }
+                            }
+                        }
+                    }
+                }
+                entered.await()
+                try {
+                    runtime.refresh(first.id).join()
+                    assertEquals(
+                        IosHostProblem.TransitionFailed,
+                        runtime.problem.value,
+                        "Refresh escaped an independent direct DAO lease",
+                    )
+                } finally {
+                    finish.complete(Unit)
+                }
+                reader.await()
+            }
+            runtime.retry().join()
+            val second = runtime.awaitGeneration()
+            assertEquals(first.id + 1, second.id)
+            var staleResolved = false
+            assertFails { runtime.withDatabase(first.id) { staleResolved = true } }
+            assertFalse(staleResolved)
+            runtime.withDatabase(second.id) { db -> assertNull(db.exerciseDao.getById(Uuid.NIL)) }
+        } finally {
+            withContext(NonCancellable) {
+                runtime.dispose().join()
+                assertTrue(runtime.isDisposed)
+                fixture.close(databaseAlreadyClosed = true)
+            }
+        }
+    }
+
     @Test
     fun refreshDrainsExactUiAndDatabaseUsersBeforePublishing() = onMain {
         val fixture = IosGraphFixture()

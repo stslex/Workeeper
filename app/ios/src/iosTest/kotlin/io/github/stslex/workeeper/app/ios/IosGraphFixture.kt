@@ -13,7 +13,6 @@ import io.github.stslex.workeeper.core.core.coroutine.scope.AppScopeLifetime
 import io.github.stslex.workeeper.core.core.images.ImageRef
 import io.github.stslex.workeeper.core.core.images.ImageStorage
 import io.github.stslex.workeeper.core.core.logger.Log
-import io.github.stslex.workeeper.core.core.platform.AppReinitializationHost
 import io.github.stslex.workeeper.core.core.platform.CameraPermission
 import io.github.stslex.workeeper.core.data.backup.api.restore.InstallEpoch
 import io.github.stslex.workeeper.core.data.backup.api.restore.InstallEpochSource
@@ -73,7 +72,7 @@ internal class IosGraphFixture {
             },
             resources = buildIosResourceWrapper(),
             installEpochSource = installEpochSource,
-            reinitializationHost = restartHost,
+            generationHost = restartHost,
         ) as IosAppGraph
     }
 
@@ -87,13 +86,15 @@ internal class IosGraphFixture {
     }
 }
 
-internal class RecordingRestartHost : AppReinitializationHost {
+internal class RecordingRestartHost : IosGenerationHost {
     var requests = 0
         private set
 
     override fun requestReinitialize() {
         requests++
     }
+
+    override suspend fun <T> use(block: suspend () -> T): T = block()
 }
 
 internal class GraphTestOwner : ViewModelStoreOwner {

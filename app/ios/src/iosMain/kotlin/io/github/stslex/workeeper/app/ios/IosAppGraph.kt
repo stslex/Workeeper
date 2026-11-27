@@ -32,6 +32,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
+@OptIn(kotlin.experimental.ExperimentalObjCRefinement::class)
+@kotlin.native.HiddenFromObjC
+interface IosGenerationHost : AppReinitializationHost, DatabaseAdmission
+
 /**
  * Borrows one generation's database and lifetime. The caller disposes UI and owners, joins the
  * lifetime, then closes its database.
@@ -46,7 +50,7 @@ fun buildIosAppGraph(
     cameraPermission: CameraPermission,
     resources: ResourceWrapper,
     installEpochSource: InstallEpochSource,
-    reinitializationHost: AppReinitializationHost,
+    generationHost: IosGenerationHost,
 ): AppRootDeps = createGraphFactory<IosAppGraph.Factory>().create(
     database,
     lifetime,
@@ -54,7 +58,7 @@ fun buildIosAppGraph(
     cameraPermission,
     resources,
     installEpochSource,
-    reinitializationHost,
+    generationHost,
 )
 
 @DependencyGraph(AppScope::class)
@@ -80,8 +84,10 @@ internal interface IosAppGraph : AppRootDeps {
     val ioDispatcher: CoroutineDispatcher
 
     @Provides
-    fun databaseAdmission(host: AppReinitializationHost): DatabaseAdmission =
-        host as? DatabaseAdmission ?: DatabaseAdmission.Unrestricted
+    fun provideReinitializationHost(host: IosGenerationHost): AppReinitializationHost = host
+
+    @Provides
+    fun provideDatabaseAdmission(host: IosGenerationHost): DatabaseAdmission = host
 
     @Provides
     @MainDispatcher
@@ -124,7 +130,7 @@ internal interface IosAppGraph : AppRootDeps {
             @Provides cameraPermission: CameraPermission,
             @Provides resources: ResourceWrapper,
             @Provides installEpochSource: InstallEpochSource,
-            @Provides reinitializationHost: AppReinitializationHost,
+            @Provides generationHost: IosGenerationHost,
         ): IosAppGraph
     }
 }
