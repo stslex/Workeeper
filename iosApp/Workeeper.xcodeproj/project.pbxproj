@@ -8,12 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		4A4896CC9D18160F49F8497D /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED07C17F4363CF7B47F2B532 /* AppDelegate.swift */; };
+		4DEA18E98B4932E3B1AB5E44 /* ReplacementFixtureInstallation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE4F0E8C8BCAE08B01D48FFE /* ReplacementFixtureInstallation.swift */; };
 		78B58D482018FB3F93EC510D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F81147F302BB8D2DEA5778F /* Foundation.framework */; };
 		9A16E74FE6644D0956207F4D /* HostWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E5F87046E417F665DDD4CA7 /* HostWindowTests.swift */; };
 		B19909FA96874A17848094E6 /* AppleMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84ECA01AA5D678BA5200B33E /* AppleMedia.swift */; };
 		C567DBAE9F3C526C9A0BF418 /* ExerciseImageFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0FF4EBBD2297D610A4C83D1 /* ExerciseImageFiles.swift */; };
 		CC6A43F81C8517988F70ECBA /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F81147F302BB8D2DEA5778F /* Foundation.framework */; };
 		DBB3F87EA0D1C42BEE0DB6BE /* TrainingPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15FBD1ADA9F46793808F3FC3 /* TrainingPersistenceTests.swift */; };
+		1717B57D935CF3C26E273055 /* ReplacementRowsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B84E7CA27B16704F9098183 /* ReplacementRowsTests.swift */; };
 		EEA6978FAF02B20E4F0098A6 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F81147F302BB8D2DEA5778F /* Foundation.framework */; };
 /* End PBXBuildFile section */
 
@@ -36,6 +38,7 @@
 
 /* Begin PBXFileReference section */
 		15FBD1ADA9F46793808F3FC3 /* TrainingPersistenceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrainingPersistenceTests.swift; sourceTree = "<group>"; };
+		2B84E7CA27B16704F9098183 /* ReplacementRowsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReplacementRowsTests.swift; sourceTree = "<group>"; };
 		31CE16B0AD63E42378EEA13E /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		39ABA2A3C7D90BD5E66452C2 /* WorkeeperUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WorkeeperUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6ED169DB2523F99464FD394F /* WorkeeperTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WorkeeperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -45,6 +48,7 @@
 		C10B7FB07FA317AFD19219F1 /* Workeeper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Workeeper.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E0FF4EBBD2297D610A4C83D1 /* ExerciseImageFiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ExerciseImageFiles.swift; sourceTree = "<group>"; };
 		ED07C17F4363CF7B47F2B532 /* AppDelegate.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		BE4F0E8C8BCAE08B01D48FFE /* ReplacementFixtureInstallation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReplacementFixtureInstallation.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				15FBD1ADA9F46793808F3FC3 /* TrainingPersistenceTests.swift */,
+				2B84E7CA27B16704F9098183 /* ReplacementRowsTests.swift */,
 			);
 			name = WorkeeperUITests;
 			path = WorkeeperUITests;
@@ -126,6 +131,7 @@
 			isa = PBXGroup;
 			children = (
 				ED07C17F4363CF7B47F2B532 /* AppDelegate.swift */,
+				BE4F0E8C8BCAE08B01D48FFE /* ReplacementFixtureInstallation.swift */,
 				31CE16B0AD63E42378EEA13E /* Info.plist */,
 				84ECA01AA5D678BA5200B33E /* AppleMedia.swift */,
 				E0FF4EBBD2297D610A4C83D1 /* ExerciseImageFiles.swift */,
@@ -273,7 +279,7 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			showEnvVarsInLog = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\nset -- :app:ios:embedAndSignAppleFrameworkForXcode\nif [[ \"${WORKKEEPER_VERIFY_GRADLE:-NO}\" == YES ]]; then\n    set -- \"$@\" --rerun-tasks --no-build-cache --no-configuration-cache\nfi\nprintf 'Workeeper Gradle %s\\n' \"$*\"\nexec ./gradlew \"$@\"\n";
+			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\nset -- :app:ios:embedAndSignAppleFrameworkForXcode\nif [[ \"${WORKKEEPER_VERIFY_GRADLE:-NO}\" == YES ]]; then\n    set -- \"$@\" --rerun-tasks --no-build-cache --no-configuration-cache\nfi\nif [[ \"${WORKKEEPER_REPLACEMENT_FIXTURE:-NO}\" == YES ]]; then\n    [[ \"$CONFIGURATION\" == Debug && \"$PLATFORM_NAME\" == iphonesimulator ]]\n    set -- \"$@\" -Pworkeeper.iosReplacementFixture=true\nfi\nprintf 'Workeeper Gradle %s\\n' \"$*\"\nexec ./gradlew \"$@\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -291,6 +297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DBB3F87EA0D1C42BEE0DB6BE /* TrainingPersistenceTests.swift in Sources */,
+				1717B57D935CF3C26E273055 /* ReplacementRowsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -299,6 +306,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4A4896CC9D18160F49F8497D /* AppDelegate.swift in Sources */,
+				4DEA18E98B4932E3B1AB5E44 /* ReplacementFixtureInstallation.swift in Sources */,
 				B19909FA96874A17848094E6 /* AppleMedia.swift in Sources */,
 				C567DBAE9F3C526C9A0BF418 /* ExerciseImageFiles.swift in Sources */,
 			);

@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.core.app.ApplicationProvider
 import io.github.stslex.workeeper.wear.R
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -30,7 +29,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  *
  * Default graphics mode on purpose: this asserts semantics-tree contents, not geometry.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -40,7 +39,7 @@ internal class WearUnsetWeightGateTest {
 
     @Test
     @DisplayName("the shortened weight value still speaks its unit and its absence in full")
-    fun shortenedWeightValueKeepsItsSpokenMeaning() = runComposeUiTest {
+    fun shortenedWeightValueKeepsItsSpokenMeaning() = runWearComposeUiTest {
         val resources = ApplicationProvider.getApplicationContext<Application>().resources
         val unsetWords = resources.getString(R.string.weight_unset)
         var screen by mutableStateOf(WearScreen.SMALL_ROUND)

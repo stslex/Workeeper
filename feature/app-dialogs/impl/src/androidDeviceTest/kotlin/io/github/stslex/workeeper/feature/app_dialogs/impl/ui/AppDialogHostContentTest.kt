@@ -103,7 +103,7 @@ class AppDialogHostContentTest {
     @Test
     fun restoreFailureRendersThreeButtonsAndOkDispatchesAcknowledge() {
         val captured = mutableStateOf<AppDialogUserChoice?>(null)
-        val variant = AppDialog.RestoreFailure(reason = BackupErrorCode.MissingMigrationPath)
+        val variant = AppDialog.RestoreFailure(BackupErrorCode.MissingMigrationPath, TEST_UNDO_REF.owner)
         composeTestRule.setContent {
             AppTheme {
                 AppDialogHostContent(
@@ -123,7 +123,7 @@ class AppDialogHostContentTest {
     @Test
     fun restoreFailureReportTapDispatchesReport() {
         val captured = mutableStateOf<AppDialogUserChoice?>(null)
-        val variant = AppDialog.RestoreFailure(reason = BackupErrorCode.Unknown)
+        val variant = AppDialog.RestoreFailure(BackupErrorCode.Unknown, TEST_UNDO_REF.owner)
         composeTestRule.setContent {
             AppTheme {
                 AppDialogHostContent(
@@ -140,7 +140,7 @@ class AppDialogHostContentTest {
     @Test
     fun restoreFailureExportTapDispatchesExportDiagnostics() {
         val captured = mutableStateOf<AppDialogUserChoice?>(null)
-        val variant = AppDialog.RestoreFailure(reason = BackupErrorCode.Unknown)
+        val variant = AppDialog.RestoreFailure(BackupErrorCode.Unknown, TEST_UNDO_REF.owner)
         composeTestRule.setContent {
             AppTheme {
                 AppDialogHostContent(

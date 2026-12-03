@@ -3,7 +3,12 @@
 
 package io.github.stslex.workeeper.app.ios
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.LocalSystemTheme
+import androidx.compose.ui.SystemTheme
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,8 +32,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
+import platform.Foundation.NSThread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
@@ -127,10 +134,8 @@ class IosAppGraphTest {
     }
 
     @Test
-    fun unadmittedRootSkipsGraphResolution() = runComposeUiTest {
-        val fixture = IosGraphFixture()
+    fun unadmittedRootSkipsGraphResolution() = withOwnedGraphScene { fixture, owner ->
         val graph = fixture.graph()
-        val owner = GraphTestOwner()
         val generations = GraphTestGenerations(owner)
         val visible = mutableStateOf(true)
         val revision = mutableStateOf(0)
@@ -147,43 +152,68 @@ class IosAppGraphTest {
                 { check(current >= 0) },
             )
         }
-        try {
-            onNodeWithTag("AppTransitioning").assertIsDisplayed()
-            assertEquals(0, resolves)
-            assertTrue(generations.gate.awaitRetired(1, timeoutMillis = 1_000))
-            runOnIdle {
-                generations.appUiPhases.value = AppUiPhase.Generation(1, owner)
-            }
-            waitForIdle()
-            assertEquals(0, resolves)
-            onNodeWithTag("HomeGraph").assertDoesNotExist()
-            runOnIdle {
-                generations.appUiPhases.value = AppUiPhase.Generation(2, owner)
-            }
-            waitForIdle()
-            onNodeWithTag("HomeGraph").assertIsDisplayed()
-            repeat(3) {
-                runOnIdle { revision.value++ }
-                waitForIdle()
-            }
-            assertEquals(1, resolves)
-            assertEquals(1, generations.admitted.size)
-        } finally {
-            runOnIdle { visible.value = false }
-            waitForIdle()
-            runOnIdle { owner.clear() }
-            fixture.close()
+        onNodeWithTag("AppTransitioning").assertIsDisplayed()
+        assertEquals(0, resolves)
+        assertTrue(generations.gate.awaitRetired(1, timeoutMillis = 1_000))
+        runOnIdle {
+            generations.appUiPhases.value = AppUiPhase.Generation(1, owner)
         }
+        waitForIdle()
+        assertEquals(0, resolves)
+        onNodeWithTag("HomeGraph").assertDoesNotExist()
+        runOnIdle {
+            generations.appUiPhases.value = AppUiPhase.Generation(2, owner)
+        }
+        waitForIdle()
+        onNodeWithTag("HomeGraph").assertIsDisplayed()
+        repeat(3) {
+            runOnIdle { revision.value++ }
+            waitForIdle()
+        }
+        assertEquals(1, resolves)
+        assertEquals(1, generations.admitted.size)
+        runOnIdle { visible.value = false }
+        waitForIdle()
         assertSame(generations.admitted.single(), generations.released.single())
     }
 
     @Test
-    fun admittedRootShowsTrainingFromOwnedDatabase() = runComposeUiTest {
-        val fixture = IosGraphFixture()
+    fun abortedRootJoinsMainCleanupBeforeReopeningOwnedDatabase() {
+        val abort = AssertionError("Controlled abort after Home admission")
+        val row = training("Owned before abort", archived = false)
+        lateinit var cleanupRead: CompletableDeferred<Result<TrainingEntity?>>
+        lateinit var generations: GraphTestGenerations
+        lateinit var lifetime: AppScopeLifetime
+        val failure = assertFailsWith<AssertionError> {
+            withOwnedGraphScene { fixture, owner ->
+                val graph = fixture.graph()
+                generations = GraphTestGenerations(owner)
+                lifetime = graph.appScopeLifetime
+                setContent { App(generations, { graph }, {}) }
+                onNodeWithTag("HomeGraph").assertIsDisplayed()
+                withContext(Dispatchers.IO) { fixture.database.trainingDao.insert(row) }
+                val refusal = assertFailsWith<AssertionError> { IosGraphFixture() }
+                assertEquals("Refuse a pre-existing default database directory", refusal.message)
+                cleanupRead = fixture.readOnGenerationCleanup(lifetime, row)
+                throw abort
+            }
+        }
+        assertSame(abort, failure)
+        assertTrue(failure.suppressedExceptions.isEmpty(), failure.suppressedExceptions.toString())
+        assertSame(generations.admitted.single(), generations.released.single())
+        assertTrue(lifetime.job.isCompleted)
+        assertTrue(cleanupRead.isCompleted)
+        assertEquals(row, runBlocking { cleanupRead.await().getOrThrow() })
+        withOwnedGraphScene { successor, _ ->
+            assertNull(withContext(Dispatchers.IO) { successor.database.trainingDao.getById(row.uuid) })
+        }
+    }
+
+    @Test
+    @OptIn(InternalComposeUiApi::class)
+    fun admittedRootShowsTrainingFromOwnedDatabase() = withOwnedGraphScene { fixture, owner ->
         val graph = fixture.graph()
-        val owner = GraphTestOwner()
         val generations = GraphTestGenerations(owner)
-        val visible = mutableStateOf(true)
         val active = training("Active ${Uuid.random()}", archived = false)
         val archived = training("Archived ${Uuid.random()}", archived = true)
         withContext(Dispatchers.IO) {
@@ -192,21 +222,18 @@ class IosAppGraphTest {
             assertEquals(active, fixture.database.trainingDao.getById(active.uuid))
             assertEquals(archived, fixture.database.trainingDao.getById(archived.uuid))
         }
-        setContent { if (visible.value) App(generations, { graph }, {}) }
-        try {
-            onNodeWithTag("HomeGraph").assertIsDisplayed()
-            runOnIdle { graph.navigator.navTo(Screen.BottomBar.AllTrainings) }
-            waitUntil(timeoutMillis = 15_000) {
-                onAllNodesWithText(active.name, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        setContent {
+            CompositionLocalProvider(LocalSystemTheme provides SystemTheme.Light) {
+                App(generations, { graph }, {})
             }
-            onNodeWithText(active.name, useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithText(archived.name, useUnmergedTree = true).assertDoesNotExist()
-        } finally {
-            runOnIdle { visible.value = false }
-            waitForIdle()
-            runOnIdle { owner.clear() }
-            fixture.close()
         }
+        onNodeWithTag("HomeGraph").assertIsDisplayed()
+        runOnIdle { graph.navigator.navTo(Screen.BottomBar.AllTrainings) }
+        waitUntil(timeoutMillis = 15_000) {
+            onAllNodesWithText(active.name, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        onNodeWithText(active.name, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(archived.name, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -353,6 +380,52 @@ class IosAppGraphTest {
         assertEquals(2, generations.admitted.size)
         assertEquals(generations.admitted, generations.released)
     }
+}
+
+private fun withOwnedGraphScene(block: suspend ComposeUiTest.(IosGraphFixture, GraphTestOwner) -> Unit) {
+    var owned: IosGraphFixture? = null
+    val owner = GraphTestOwner()
+    // Scene disposal releases UI admission before the owner is cleared and its Main-bound cleanup joins.
+    val cleanup = AutoCloseable {
+        onMain {
+            try {
+                owner.clear()
+            } finally {
+                owned?.close()
+            }
+        }
+    }
+    cleanup.use {
+        runComposeUiTest {
+            val fixture = IosGraphFixture()
+            owned = fixture
+            block(fixture, owner)
+        }
+    }
+}
+
+private suspend fun IosGraphFixture.readOnGenerationCleanup(
+    lifetime: AppScopeLifetime,
+    row: TrainingEntity,
+): CompletableDeferred<Result<TrainingEntity?>> {
+    val entered = CompletableDeferred<Unit>()
+    val read = CompletableDeferred<Result<TrainingEntity?>>()
+    lifetime.childScope(Dispatchers.Default).launch {
+        try {
+            entered.complete(Unit)
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                val result = runCatching {
+                    check(NSThread.isMainThread)
+                    withContext(Dispatchers.IO) { database.trainingDao.getById(row.uuid) }
+                }
+                read.complete(result)
+            }
+        }
+    }
+    entered.await()
+    return read
 }
 
 private fun training(name: String, archived: Boolean) = TrainingEntity(

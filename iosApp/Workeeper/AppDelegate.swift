@@ -5,7 +5,12 @@ import WorkeeperKit
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     let media = AppleMedia()
+    #if WORKKEEPER_REPLACEMENT_FIXTURE && targetEnvironment(simulator)
+    private let installation = ReplacementFixtureInstallation()
+    lazy var host = installation.makeHost(media: media)
+    #else
     lazy var host = WorkeeperHost(media: media)
+    #endif
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {

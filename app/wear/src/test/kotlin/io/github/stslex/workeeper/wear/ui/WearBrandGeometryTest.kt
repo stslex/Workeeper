@@ -16,7 +16,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -34,7 +33,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
 internal class WearBrandGeometryTest {
 
     @Test
-    fun editorIconsAreCenteredAndRussianInstructionsStayInsideTheCircle() = runComposeUiTest {
+    fun editorIconsAreCenteredAndRussianInstructionsStayInsideTheCircle() = runWearComposeUiTest {
         val active = fixture(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY).copy(reps = 8, weightHundredthsKg = 10_000)
         var model by mutableStateOf(active)
         var screen by mutableStateOf(WearScreen.SMALL_ROUND)

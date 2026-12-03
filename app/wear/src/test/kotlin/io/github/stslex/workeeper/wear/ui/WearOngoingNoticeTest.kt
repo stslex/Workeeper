@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.R
 import io.github.stslex.workeeper.wear.ongoing.OngoingStatus
 import io.github.stslex.workeeper.wear.runtime.ControllerAction
@@ -38,7 +37,7 @@ internal class WearOngoingNoticeRuTest : WearOngoingNoticeContract()
 internal abstract class WearOngoingNoticeContract {
 
     @Test
-    fun deniedNotificationKeepsControllerUsableAndRequiresExplicitEnableAction() = runComposeUiTest {
+    fun deniedNotificationKeepsControllerUsableAndRequiresExplicitEnableAction() = runWearComposeUiTest {
         val active = requireNotNull(SyntheticSurfaceFixtures.find(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY)).copy(
             reps = 8,
             weightHundredthsKg = 10_000,

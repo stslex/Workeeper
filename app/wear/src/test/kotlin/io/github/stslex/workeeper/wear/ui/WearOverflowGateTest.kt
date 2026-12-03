@@ -2,7 +2,6 @@
 package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -14,7 +13,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  * Gate G6 of the Wear controller redesign spec §7, English half. The Russian half is
  * [WearOverflowGateRuTest]; together they cover the longest string of each locale.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -25,7 +24,7 @@ internal class WearOverflowGateTest {
 
     @Test
     @DisplayName("no English text overflows at font scales 1.0 and 1.24 on any surface")
-    fun noTextOverflowsOnAnySurfaceAtEitherFontScale() = runComposeUiTest {
+    fun noTextOverflowsOnAnySurfaceAtEitherFontScale() = runWearComposeUiTest {
         assertNoTextOverflowAcrossAllSurfaces(GateLocale.EN)
     }
 }

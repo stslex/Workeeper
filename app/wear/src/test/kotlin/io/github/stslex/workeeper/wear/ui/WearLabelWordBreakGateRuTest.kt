@@ -2,7 +2,6 @@
 package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.ui.WearLabelWordBreak.assertNoButtonLabelSplitsAWord
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -16,7 +15,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  * because the labels differ; see [WearLabelWordBreak] for the invariant and why it is
  * enforced here rather than by a layout flag.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -27,7 +26,7 @@ internal class WearLabelWordBreakGateRuTest {
 
     @Test
     @DisplayName("no Russian rendered text splits a word, on both screens at both font scales")
-    fun noButtonLabelBreaksInsideAWord() = runComposeUiTest {
+    fun noButtonLabelBreaksInsideAWord() = runWearComposeUiTest {
         assertNoButtonLabelSplitsAWord()
     }
 }
