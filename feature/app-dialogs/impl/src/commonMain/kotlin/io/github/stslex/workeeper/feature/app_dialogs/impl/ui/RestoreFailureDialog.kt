@@ -24,6 +24,7 @@ import io.github.stslex.workeeper.core.ui.kit.theme.AppUi
 import io.github.stslex.workeeper.core.ui.kit.theme.ThemeMode
 import io.github.stslex.workeeper.feature.app_dialogs.api.model.AppDialog
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.Res
+import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_local_restore_failure_body
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_body
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_confirm
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_export_action
@@ -49,6 +50,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun RestoreFailureDialog(
     dialog: AppDialog.RestoreFailure,
+    backupRecoveryToolsAvailable: Boolean,
     onAcknowledge: () -> Unit,
     onReport: () -> Unit,
     onExportDiagnostics: () -> Unit,
@@ -75,7 +77,8 @@ internal fun RestoreFailureDialog(
             )
             Text(
                 text = stringResource(
-                    Res.string.app_dialog_restore_failure_body,
+                    if (backupRecoveryToolsAvailable) Res.string.app_dialog_restore_failure_body
+                    else Res.string.app_dialog_local_restore_failure_body,
                     stringResource(dialog.reason.toReasonStringRes()),
                 ),
                 style = AppUi.typography.bodyMedium,
@@ -88,16 +91,18 @@ internal fun RestoreFailureDialog(
                     alignment = Alignment.End,
                 ),
             ) {
-                AppButton.Tertiary(
-                    text = stringResource(Res.string.app_dialog_restore_failure_export_action),
-                    onClick = onExportDiagnostics,
-                    size = AppButtonSize.MEDIUM,
-                )
-                AppButton.Tertiary(
-                    text = stringResource(Res.string.app_dialog_restore_failure_report_action),
-                    onClick = onReport,
-                    size = AppButtonSize.MEDIUM,
-                )
+                if (backupRecoveryToolsAvailable) {
+                    AppButton.Tertiary(
+                        text = stringResource(Res.string.app_dialog_restore_failure_export_action),
+                        onClick = onExportDiagnostics,
+                        size = AppButtonSize.MEDIUM,
+                    )
+                    AppButton.Tertiary(
+                        text = stringResource(Res.string.app_dialog_restore_failure_report_action),
+                        onClick = onReport,
+                        size = AppButtonSize.MEDIUM,
+                    )
+                }
                 AppButton.Primary(
                     text = stringResource(Res.string.app_dialog_restore_failure_confirm),
                     onClick = onAcknowledge,
@@ -145,6 +150,7 @@ private fun RestoreFailureDialogPreview(themeMode: ThemeMode) {
     AppTheme(themeMode = themeMode) {
         RestoreFailureDialog(
             dialog = AppDialog.RestoreFailure(reason = BackupErrorCode.SchemaTooNew),
+            backupRecoveryToolsAvailable = true,
             onAcknowledge = {},
             onReport = {},
             onExportDiagnostics = {},

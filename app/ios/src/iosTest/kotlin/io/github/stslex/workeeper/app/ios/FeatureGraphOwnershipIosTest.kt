@@ -30,6 +30,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import io.github.stslex.workeeper.App
 import io.github.stslex.workeeper.app.common.di.AppRootDeps
 import io.github.stslex.workeeper.core.ui.kit.theme.AppTheme
+import io.github.stslex.workeeper.core.ui.kit.theme.ThemeMode
 import io.github.stslex.workeeper.core.ui.mvi.BaseStore
 import io.github.stslex.workeeper.core.ui.navigation.NavGraphScope
 import io.github.stslex.workeeper.core.ui.navigation.Screen
@@ -106,7 +107,7 @@ class FeatureGraphOwnershipIosTest {
                         LocalLifecycleOwner provides lifecycle,
                         LocalCompatNavigationEventDispatcherOwner provides dispatch,
                     ) {
-                        AppTheme {
+                        AppTheme(themeMode = ThemeMode.LIGHT) {
                             val deps = observations.factories()
                             val modifier = Modifier.testTag("factory-${revision.value}")
                             if (index.value == featureRoutes.size) AppDialogHost(deps.appDialogGraphFactory)

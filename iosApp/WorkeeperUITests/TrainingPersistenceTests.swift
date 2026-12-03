@@ -33,6 +33,57 @@ class WorkeeperUITestCase: XCTestCase {
         if app.keyboards.firstMatch.exists { app.typeText("\n") }
     }
 
+    func saveNewExercise(named name: String) {
+        let field = element("ExerciseEditNameField")
+        let save = element("ExerciseEditSaveButton")
+        let keyboard = app.keyboards.firstMatch
+        let keyboardContinue = app.buttons["Continue"].firstMatch
+        let returnKey = keyboard.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN[c] %@ OR identifier IN[c] %@", ["Done", "Return"], ["Done", "Return"])).firstMatch
+        let title = app.staticTexts.matching(NSPredicate(format: "label == %@", name)).firstMatch
+
+        func canTap(_ control: XCUIElement) -> Bool { control.exists && control.isHittable }
+
+        func wait(_ message: String, until condition: @escaping () -> Bool) -> Bool {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+            guard XCTWaiter.wait(for: [expectation], timeout: 15) == .completed else {
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = message
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+                let keyboardFrame = keyboard.exists ? String(describing: keyboard.frame) : "absent"
+                let saveFrame = save.exists ? String(describing: save.frame) : "absent"
+                XCTFail("\(message)\nKeyboard \(keyboardFrame), Save \(saveFrame)\n\(app.debugDescription)")
+                return false
+            }
+            return true
+        }
+
+        ready(field, "Exercise editor did not open").tap()
+        if canTap(keyboardContinue) { keyboardContinue.tap() }
+        app.typeText(name)
+        guard wait("Exercise name did not reach the editor", until: { title.exists || canTap(keyboardContinue) }) else {
+            return
+        }
+        if canTap(keyboardContinue) {
+            keyboardContinue.tap()
+            guard wait("Exercise name missing after keyboard setup", until: { title.exists }) else { return }
+        }
+        if keyboard.exists {
+            guard wait("Keyboard dismissal unavailable", until: { canTap(returnKey) || !keyboard.exists }) else {
+                return
+            }
+            if canTap(returnKey) { returnKey.tap() }
+        }
+        guard wait("Exercise Save is not hittable", until: { canTap(save) }) else { return }
+        save.tap()
+    }
+
+    func exerciseRows(named name: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "AllExercisesItemName_", name))
+    }
+
 }
 
 @MainActor
@@ -71,9 +122,9 @@ final class TrainingPersistenceTests: WorkeeperUITestCase {
         XCTAssertEqual(rows(template).count, 0)
         tap("BottomAppBarItem_EXERCISES")
         tap("AllExercisesFab")
-        enter(exercise, in: "ExerciseEditNameField")
-        tap("ExerciseEditSaveButton")
-        ready(app.staticTexts[exercise].firstMatch, "Created exercise missing from Exercises")
+        saveNewExercise(named: exercise)
+        ready(exerciseRows(named: exercise).firstMatch, "Created exercise missing from Exercises")
+        XCTAssertEqual(exerciseRows(named: exercise).count, 1)
         trainings()
         tap("AllTrainingsFab")
         enter(template, in: "TrainingEditNameField")

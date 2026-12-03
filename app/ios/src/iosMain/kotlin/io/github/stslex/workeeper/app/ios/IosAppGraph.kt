@@ -63,6 +63,7 @@ fun buildIosAppGraph(
 
 @DependencyGraph(AppScope::class)
 internal interface IosAppGraph : AppRootDeps {
+    val dialogObserver: io.github.stslex.workeeper.feature.app_dialogs.api.observer.AppDialogObserver
     val transactions: DbTransitionRunner
     val reinitializer: AppReinitializer
     val appDatabase: AppDatabase

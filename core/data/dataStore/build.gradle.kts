@@ -16,6 +16,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:core"))
+            implementation(project(":core:data:backup:api"))
             implementation(libs.androidx.datastore.core)
             // The common half of the preferences API.
             implementation(libs.androidx.datastore.preferences.core)

@@ -1272,13 +1272,30 @@
     "io.github.stslex.workeeper.app.ios.IosRuntimeTest": [
       "directExerciseReadHoldsFirstLeaseThroughChildCleanup",
       "refreshDrainsExactUiAndDatabaseUsersBeforePublishing",
-      "navigationOpensDatabaseIndependentRecovery"
+      "navigationOpensDatabaseIndependentRecovery",
+      "cleanupRegistrySweepsOnlyVerifiedOrphans",
+      "corruptJournalSealsOrdinaryRoomAndShowsRecoveryThroughRetry",
+      "malformedSameInstallRecordMustSealAfterRename",
+      "ambiguousPreparedClaimBlocksUntilRetryRestoresExactImage",
+      "finalizedCandidateRetriesPublicationWithoutAnotherSwap",
+      "longCollectorFinishesDatabaseCleanupBeforeRefresh",
+      "failedTerminalWriteSealsWorkAndRetryDeliversTheOriginalOwner",
+      "supersededUndoDelayedChoiceLeavesNewerUndoUsable",
+      "supersededUndoResurfacedConfirmationKeepsNewerRestoreServing"
+    ],
+    "io.github.stslex.workeeper.app.ios.IosJournalOwnershipTest": [
+      "invalidPopulatedEpochsSealReadsAndMutations",
+      "malformedSiblingTakesPrecedenceOverForeignRecord",
+      "confirmedForeignOwnershipClearsBeforeRefsAndKeepsLocalFiles",
+      "activeUndoObserverChecksEverySnapshot",
+      "freshAndReleasedStateRetainTheirMigrationBehavior"
     ],
     "io.github.stslex.workeeper.app.ios.IosAppGraphTest": [
       "qualifiedDispatchersReachProductionConsumers",
       "allThirteenFactoriesConstructRealStores",
       "navigatorIsSharedAndRestartReachesHost",
       "unadmittedRootSkipsGraphResolution",
+      "abortedRootJoinsMainCleanupBeforeReopeningOwnedDatabase",
       "admittedRootShowsTrainingFromOwnedDatabase",
       "preferencesAndDialogsSurviveGraphRecreation",
       "generationLifetimesAreIndependent",
@@ -1304,6 +1321,31 @@
       "allThirteenProductionFeaturesRetainTheirSuppliedFactoryStore",
       "rootMountsEverySuppliedFactoryAndRoute",
       "productionGraphsDispatchSystemBackOnlyWhileIntercepting"
+    ],
+    "io.github.stslex.workeeper.app.ios.IosReplacementPreflightTest": [
+      "capacityHandlesEqualityOneByteShortAndOverflow",
+      "cleanupRemovesOnlyIssuedCopySlotsAndKeepsActiveUndo",
+      "committedCompensationFinalizesWithoutConsumedSource",
+      "committedMissingLiveCannotOpenEmptyDatabase",
+      "committedMissingUndoClearsUnrelatedPriorPointer",
+      "committedWithMissingSourceCannotCompensateOrSucceed",
+      "compensationUsesExactUndoEvenWithPriorActivePointer",
+      "directorySyncFailureAfterRenameStillRequiresExactCompensation",
+      "durableCommitKeepsIncomingRowsAndActivatesOnlyNewUndo",
+      "failedCapacityQueryNeverPublishesUndoOrClaimsTheJournal",
+      "failedCommittedCandidateCanOnlyCompensateFromItsOwnImage",
+      "failedLiveRenameLeavesPreparedAndOriginalForCompensation",
+      "foreignEpochIsClearedBeforeMalformedRefsAndLocalFilesSurviveSweep",
+      "interruptedExactUndoCopyIsRebuiltFromItsSourceDuringRollback",
+      "partialWriteWithEnospcNeverPublishesAnImmutableUndo",
+      "pinnedWalReaderPreventsCheckpointUntilItDrains",
+      "preparedAfterRenameRestoresLateOriginal",
+      "preparedMissingUndoPreservesEvidenceAndRefusesPriorPointer",
+      "preparedUserUndoReplaysItsOwnActiveRef",
+      "sameInstallMalformedReferencePreservesAttemptAndFiles",
+      "staleFinalizerCannotOverwriteACompletedRestore",
+      "terminalWithAlteredOwnerCannotReachDelivery",
+      "uncertainCloseRetainsOwnershipAndRefusesASecondOpenOrClose"
     ]
   }
 }

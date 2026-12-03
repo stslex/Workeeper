@@ -24,6 +24,7 @@ import io.github.stslex.workeeper.feature.app_dialogs.api.model.AppDialogUserCho
 import io.github.stslex.workeeper.feature.app_dialogs.impl.mvi.mapper.toDateLabel
 import io.github.stslex.workeeper.feature.app_dialogs.impl.mvi.store.AppDialogStore.State
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.Res
+import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_local_restore_failure_body
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_body
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_confirm
 import io.github.stslex.workeeper.feature.app_dialogs.impl.resources.app_dialog_restore_failure_export_action
@@ -96,23 +97,26 @@ class AppDialogFeatureSceneIosTest {
         assertEquals(EXPECTED_FILLED, filledCatalog())
 
         // 2. D3's date through the production mapper, stubbed date: two dated variants, four not.
+        val owner = RestoreOwnerId("00000000-0000-4000-8000-000000000011")
         val withPrevious = AppDialog.RestoreSuccess(
             restoredAtEpochMs = RESTORED_AT,
             previousVersionAvailable = true,
+            terminalOwner = owner,
         )
         val withoutPrevious = withPrevious.copy(previousVersionAvailable = false)
         val confirmation = AppDialog.UndoRestoreConfirmation(
-            undoRef = UndoRef(RestoreOwnerId("00000000-0000-4000-8000-000000000011")),
+            undoRef = UndoRef(owner),
             originalDataDateEpochMs = ORIGINAL_DATA_AT,
         )
-        val undoSuccess = AppDialog.UndoRestoreSuccess()
-        val failure = AppDialog.RestoreFailure(reason = BackupErrorCode.Unknown)
+        val undoSuccess = AppDialog.UndoRestoreSuccess(owner)
+        val failure = AppDialog.RestoreFailure(reason = BackupErrorCode.Unknown, terminalOwner = owner)
         assertEquals(
             listOf("Nov 14, 2023", "Nov 14, 2023", "Apr 15, 2022", "", "", ""),
             listOf(withPrevious, withoutPrevious, confirmation, failure, undoSuccess, null)
                 .map { it.toDateLabel(dateStub) },
         )
 
+        val toolsAvailable = mutableStateOf(true)
         val state = mutableStateOf(State.EMPTY)
         val choices = mutableListOf<AppDialogUserChoice>()
         fun show(dialog: AppDialog?) {
@@ -124,6 +128,7 @@ class AppDialogFeatureSceneIosTest {
                 AppDialogHostContent(
                     current = state.value.current,
                     dateLabel = state.value.dateLabel,
+                    backupRecoveryToolsAvailable = toolsAvailable.value,
                     onChoice = choices::add,
                 )
             }
@@ -152,7 +157,7 @@ class AppDialogFeatureSceneIosTest {
         // share a reason, so each step renders new text.
         assertEquals(BackupErrorCode.entries.toSet(), REASONS.map { it.first }.toSet())
         REASONS.forEach { (code, reason) ->
-            show(AppDialog.RestoreFailure(reason = code))
+            show(failure.copy(reason = code))
             val body = "Your data is intact. Reason: $reason. Please report this issue so we can fix it."
             settleUntil(hasText(body))
             onNodeWithText(body, useUnmergedTree = true).assertIsDisplayed()
@@ -179,6 +184,15 @@ class AppDialogFeatureSceneIosTest {
             .assertIsDisplayed()
         onNodeWithText("OK").performClick()
 
+        toolsAvailable.value = false
+        show(failure)
+        val localBody = "Your previous workouts have been restored. Reason: an unexpected error occurred."
+        settleUntil(hasText(localBody))
+        onNodeWithText(localBody, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Report").assertDoesNotExist()
+        onNodeWithText("Export diagnostics").assertDoesNotExist()
+        onNodeWithText("OK").performClick()
+
         // 4. Dispatch: the exact list, in order.
         assertEquals(
             listOf(
@@ -191,6 +205,7 @@ class AppDialogFeatureSceneIosTest {
                 AppDialogUserChoice(confirmation, AppDialogUserAction.ConfirmUndo),
                 AppDialogUserChoice(confirmation, AppDialogUserAction.Cancel),
                 AppDialogUserChoice(undoSuccess, AppDialogUserAction.Acknowledge),
+                AppDialogUserChoice(failure, AppDialogUserAction.Acknowledge),
             ),
             choices,
         )
@@ -205,6 +220,7 @@ class AppDialogFeatureSceneIosTest {
             resolver.getString(Res.string.app_dialog_restore_success_confirm),
             resolver.getString(Res.string.app_dialog_restore_success_undo_action),
             resolver.getString(Res.string.app_dialog_restore_failure_title),
+            resolver.getString(Res.string.app_dialog_local_restore_failure_body),
             resolver.getString(Res.string.app_dialog_restore_failure_body),
             resolver.getString(Res.string.app_dialog_restore_failure_confirm),
             resolver.getString(Res.string.app_dialog_restore_failure_report_action),
@@ -234,6 +250,7 @@ class AppDialogFeatureSceneIosTest {
         listOf(
             resolver.getString(Res.string.app_dialog_restore_success_body, "Nov 14, 2023"),
             resolver.getString(Res.string.app_dialog_restore_success_body_no_previous, "Nov 14, 2023"),
+            resolver.getString(Res.string.app_dialog_local_restore_failure_body, "no network"),
             resolver.getString(Res.string.app_dialog_restore_failure_body, "no network"),
             resolver.getString(Res.string.app_dialog_undo_restore_confirmation_body, "Apr 15, 2022"),
         )
@@ -293,6 +310,7 @@ class AppDialogFeatureSceneIosTest {
             "OK",
             "Undo restore",
             "Restore failed",
+            "Your previous workouts have been restored. Reason: %1\$s.",
             "Your data is intact. Reason: %1\$s. Please report this issue so we can fix it.",
             "OK",
             "Report",
@@ -320,6 +338,7 @@ class AppDialogFeatureSceneIosTest {
         val EXPECTED_FILLED = listOf(
             SUCCESS_BODY_FILLED,
             "Your data was restored from a backup dated Nov 14, 2023.",
+            "Your previous workouts have been restored. Reason: no network.",
             "Your data is intact. Reason: no network. Please report this issue so we can fix it.",
             "Your data will revert to the state it was in on Apr 15, 2022. This cannot be undone.",
         )

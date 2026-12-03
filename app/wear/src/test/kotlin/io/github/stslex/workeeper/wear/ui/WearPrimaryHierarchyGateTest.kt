@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
@@ -25,7 +24,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  *
  * Red when the sizes are swapped back (enabled Small, disabled Medium).
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -36,7 +35,7 @@ internal class WearPrimaryHierarchyGateTest {
 
     @Test
     @DisplayName("the enabled primary action is never smaller than disabled, on both extremes")
-    fun enabledPrimaryActionIsNeverSmallerThanDisabled() = runComposeUiTest {
+    fun enabledPrimaryActionIsNeverSmallerThanDisabled() = runWearComposeUiTest {
         val enabledFixture =
             requireNotNull(SyntheticSurfaceFixtures.find(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY))
         var screen by mutableStateOf(WearScreen.SMALL_ROUND)

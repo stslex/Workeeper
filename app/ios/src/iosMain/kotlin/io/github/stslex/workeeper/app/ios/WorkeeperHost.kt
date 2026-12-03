@@ -21,14 +21,15 @@ import io.github.stslex.workeeper.app.ios.resources.ios_recovery_retry
 import io.github.stslex.workeeper.app.ios.resources.ios_recovery_retry_failed
 import io.github.stslex.workeeper.app.ios.resources.ios_recovery_title
 import io.github.stslex.workeeper.app.ios.resources.workeeper_mark
+import io.github.stslex.workeeper.core.ui.kit.components.LocalPagingLifetime
 import io.github.stslex.workeeper.core.ui.kit.media.LocalAppleImagePresenter
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import platform.UIKit.UIViewController
 
-class WorkeeperHost(media: AppleMediaServices) {
+class WorkeeperHost internal constructor(media: AppleMediaServices, private val runtime: IosRuntime) {
+    constructor(media: AppleMediaServices) : this(media, IosRuntime(IosImages(media), media::cameraGranted))
 
-    private val runtime = IosRuntime(IosImages(media), media::cameraGranted)
     private val presenter = AppleMediaPresenter(media, runtime::currentId)
 
     fun makeController(): UIViewController {
@@ -57,6 +58,14 @@ internal fun WorkeeperRoot(runtime: IosRuntime) {
     } else {
         val phase by runtime.appUiPhases.collectAsState()
         val id = (phase as? AppUiPhase.Generation)?.id
-        App(runtime, runtime::resolve) { runtime.openRecovery(id) }
+        val lifetime = runtime.pagingLifetime(id)
+        CompositionLocalProvider(LocalPagingLifetime provides lifetime) {
+            App(
+                generationsHolder = runtime,
+                resolveDeps = runtime::resolve,
+                onOpenRecovery = { runtime.openRecovery(id) },
+                backupRecoveryToolsAvailable = false,
+            )
+        }
     }
 }

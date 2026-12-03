@@ -9,6 +9,7 @@
 
     <!-- RestoreFailure -->
     <string name="app_dialog_restore_failure_title">Не удалось восстановить</string>
+    <string name="app_dialog_local_restore_failure_body">Предыдущие тренировки восстановлены. Причина: %1$s.</string>
     <string name="app_dialog_restore_failure_body">Ваши данные сохранены. Причина: %1$s. Сообщите об ошибке, чтобы мы могли её исправить.</string>
     <string name="app_dialog_restore_failure_confirm" tools:ignore="DuplicateStrings">ОК</string>
     <string name="app_dialog_restore_failure_report_action">Сообщить</string>

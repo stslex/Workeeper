@@ -15,11 +15,13 @@ import io.github.stslex.workeeper.feature.app_dialogs.api.model.AppDialogUserCho
 internal fun AppDialogHostContent(
     current: AppDialog?,
     dateLabel: String,
+    backupRecoveryToolsAvailable: Boolean = true,
     onChoice: (AppDialogUserChoice) -> Unit,
 ) {
     val dialog = current ?: return
     when (dialog) {
         is AppDialog.RestoreSuccess -> RestoreSuccessDialog(
+            backupRecoveryToolsAvailable = backupRecoveryToolsAvailable,
             dialog = dialog,
             dateLabel = dateLabel,
             onAcknowledge = { onChoice(AppDialogUserChoice(dialog, AppDialogUserAction.Acknowledge)) },
@@ -27,6 +29,7 @@ internal fun AppDialogHostContent(
         )
 
         is AppDialog.RestoreFailure -> RestoreFailureDialog(
+            backupRecoveryToolsAvailable = backupRecoveryToolsAvailable,
             dialog = dialog,
             onAcknowledge = { onChoice(AppDialogUserChoice(dialog, AppDialogUserAction.Acknowledge)) },
             onReport = { onChoice(AppDialogUserChoice(dialog, AppDialogUserAction.Report)) },

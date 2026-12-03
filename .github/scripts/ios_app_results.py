@@ -27,6 +27,8 @@ def empty_xcresult_payloads(root):
     name = "data.0~" + base64.urlsafe_b64encode(hashlib.blake2b(b"").digest()).decode("ascii")
     bundles = [root / role / "Workeeper.xcresult" for role in APP_RUNS]
     bundles.append(root / "positive/recovery/Recovery.xcresult")
+    for point in ("Warm", "Prepared", "Renamed", "Committed", "Delivered"):
+        bundles.append(root / "replacement" / point / "Recovery.xcresult")
     return {bundle / "Data" / name for bundle in bundles}
 
 
@@ -140,3 +142,8 @@ def validate_archive_contents(root, receipt):
             sentinel = read(folder / "sentinel.json")
             require(sentinel["version"] == 87008 and sentinel["device"] == udid and sentinel["sentinel"],
                     "missing unsupported database evidence")
+
+    from ios_replacement_results import validate_replacement_archive
+    from ios_replacement_mutations import validate_mutations
+    validate_replacement_archive(root / "replacement", source["source_tree"])
+    validate_mutations(root / "replacement-controls", source["source_tree"])
