@@ -63,7 +63,7 @@ internal class IosRestoreFiles(
         val validation = "validation_$owner.db"
         directory(assets) { owned ->
             removeValidationFiles(owned, validation)
-            listOf(stage, "$stage.creating", "$validation.creating", "$undo.creating").forEach {
+            listOf(stage, "$stage.creating", "$undo.creating").forEach {
                 removeRegular(owned, it)
             }
             if (!keepUndo) removeRegular(owned, undo)
@@ -92,16 +92,28 @@ internal class IosRestoreFiles(
         }
     }
 
-    fun validationCopy(ref: RestoreSourceRef, expected: Int): String {
-        val source = staged(ref)
-        check(verifyAsset(source) == expected) { "Snapshot schema differs from restore context" }
-        val probe = "validation_${ref.owner}.db"
-        directory(assets) { owned -> publishCopy(io, owned, source, owned, probe, replace = false) }
-        return "$assets/$probe"
+    fun validationCopy(owner: RestoreOwnerId, source: String, expected: Int? = null): String {
+        check(source == staged(RestoreSourceRef(owner)) || source == undo(UndoRef(owner)))
+        val version = verifyAsset(source)
+        check(expected == null || version == expected) { "Snapshot schema differs from restore context" }
+        val name = "validation_$owner.db"
+        directory(assets) { owned -> publishCopy(io, owned, source, owned, name, replace = false) }
+        return "$assets/$name"
     }
 
-    fun removeValidation(ref: RestoreSourceRef) {
-        directory(assets) { owned -> removeValidationFiles(owned, "validation_${ref.owner}.db") }
+    fun liveValidationCopy(owner: RestoreOwnerId): String {
+        requireLive()
+        val name = "validation_$owner.db"
+        val path = "$assets/$name"
+        directory(assets) { owned ->
+            val fd = openat(owned, name, O_CREAT or O_EXCL or O_NOFOLLOW or O_WRONLY, PRIVATE_FILE_MODE)
+            installEpochDescriptor(fd, "reserve validation copy", name) { copyLiveSnapshot(livePath, path) }
+        }
+        return path
+    }
+
+    fun removeValidation(owner: RestoreOwnerId) {
+        directory(assets) { owned -> removeValidationFiles(owned, "validation_$owner.db") }
     }
 
     fun captureUndo(source: RestoreSourceRef, ref: UndoRef) {
@@ -124,7 +136,10 @@ internal class IosRestoreFiles(
         inspectSnapshot("$assets/$name")
     }
 
-    fun requireLive() = directory(liveDirectory) { check(existsRegular(it, AppDatabase.NAME)) }
+    fun requireLive() = directory(liveDirectory) { live ->
+        fileSize(live, AppDatabase.NAME)
+        sidecars.forEach { suffix -> existsRegular(live, AppDatabase.NAME + suffix) }
+    }
 
     fun install(name: String) = directory(assets) { owned ->
         val owner = RestoreOwnerId(name.substringAfterLast('_').removeSuffix(".db"))
@@ -180,9 +195,8 @@ private fun requireNoSidecars(dir: Int, name: String) {
 }
 
 private fun removeValidationFiles(dir: Int, name: String) {
-    for (suffix in listOf("") + sidecars) {
-        val item = name + suffix
-        if (existsRegular(dir, item)) check(unlinkat(dir, item, 0) == 0)
+    for (suffix in listOf("", ".creating", ".lck") + sidecars) {
+        removeRegular(dir, name + suffix)
     }
 }
 

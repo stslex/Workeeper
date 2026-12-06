@@ -236,6 +236,91 @@ class IosRuntimeTest {
     }
 
     @Test
+    fun intactIdentityWithMissingTrainingTagsMustBeRejected() = onMain {
+        val sandbox = IosRestoreTestSandbox()
+        val runtime = IosRuntime(StartupImages, { false }, sandbox::open, storage = sandbox.storage())
+        try {
+            sandbox.create()
+            runtime.start().join()
+            runtime.withDatabase { sandbox.seed(it, "P") }
+            val initial = runtime.replace(assertNotNull(runtime.currentId()), sandbox.snapshot("A"), sandbox.context)
+            val prior = UndoRef(assertNotNull(assertIs<IosReplacementResult.Serving>(initial).owner))
+            val generation = assertNotNull(runtime.currentId())
+            runtime.withDatabase(generation) { it.trainingDao.updateName(sandbox.row, "A with late write") }
+            val before = assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state
+            assertEquals(prior, before.activeUndo?.ref)
+            val priorDigest = sandbox.files.undoDigest(prior)
+            val dialogs = runtime.servingGraph().appDialogRepository
+            val displayed = assertIs<AppDialog.RestoreSuccess>(dialogs.currentDialog.first())
+            assertEquals(prior.owner, displayed.terminalOwner)
+            val incoming = sandbox.snapshot("B incomplete")
+            removeTrainingTagsWithIntactRoomIdentity(sandbox.files.assets + "/" + incoming)
+
+            val result = runtime.replace(generation, incoming, sandbox.context)
+            assertIs<IosReplacementResult.Rejected>(result, "Invalid Room schema crossed staging and reached Home")
+            assertEquals(generation, runtime.currentId())
+            assertEquals(before, assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state)
+            assertEquals(priorDigest, sandbox.files.undoDigest(prior))
+            assertEquals(displayed, dialogs.currentDialog.first())
+            runtime.withDatabase(generation) { db ->
+                assertEquals("A with late write", db.trainingDao.getById(sandbox.row)?.name)
+                assertTrue(db.trainingTagDao.getTagUuids(sandbox.row).isEmpty())
+            }
+        } finally {
+            runtime.dispose().join()
+            sandbox.close()
+        }
+    }
+
+    @Test
+    fun damagedOriginalWithoutUndoStaysSealedAcrossRetryAndFreshStart() = onMain {
+        verifyDamagedOriginalAdmission(StartupImages)
+    }
+
+    @Test
+    fun healthyOriginalRemainsUsableAfterPreclaimCapacityRejection() = onMain {
+        verifyHealthyOriginalAdmission(StartupImages)
+    }
+
+    @Test
+    fun incompleteLivePreimageCannotClaimRestore() = onMain {
+        val sandbox = IosRestoreTestSandbox()
+        val barriers = mutableListOf<IosReplacementBarrier>()
+        val runtime = IosRuntime(
+            StartupImages,
+            { false },
+            sandbox::open,
+            storage = sandbox.storage(),
+            barrier = { phase, _ -> barriers += phase },
+        )
+        try {
+            sandbox.create()
+            runtime.start().join()
+            runtime.withDatabase { sandbox.seed(it, "P") }
+            val initial = runtime.replace(assertNotNull(runtime.currentId()), sandbox.snapshot("A"), sandbox.context)
+            val prior = UndoRef(assertNotNull(assertIs<IosReplacementResult.Serving>(initial).owner))
+            val priorDigest = sandbox.files.undoDigest(prior)
+            val retained = assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state
+            assertEquals(prior, retained.activeUndo?.ref)
+            assertNull(retained.attempt)
+            assertNull(retained.terminalOutbox)
+            runtime.withDatabase { it.trainingDao.updateName(sandbox.row, "A with late write") }
+            removeTrainingTagsWithIntactRoomIdentity(sandbox.files.livePath)
+            barriers.clear()
+
+            val result = runtime.replace(assertNotNull(runtime.currentId()), sandbox.snapshot("B"), sandbox.context)
+            assertEquals(listOf(IosReplacementBarrier.Staged), barriers, "Restore claimed an incomplete pre-image")
+            assertTrue(result is IosReplacementResult.Rejected || result is IosReplacementResult.RecoveryRequired)
+            assertEquals(retained, assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state)
+            assertEquals(priorDigest, sandbox.files.undoDigest(prior))
+            assertEquals(listOf("A with late write", "P"), sandbox.imageRows(prior))
+        } finally {
+            runtime.dispose().join()
+            sandbox.close()
+        }
+    }
+
+    @Test
     fun malformedSameInstallRecordMustSealAfterRename() {
         for (raw in listOf("", "not-an-installation-id", null)) {
             onMain { verifyInterruptedRestore(raw) }

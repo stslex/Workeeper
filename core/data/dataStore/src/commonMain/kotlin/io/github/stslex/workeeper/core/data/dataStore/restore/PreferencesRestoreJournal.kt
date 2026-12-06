@@ -21,6 +21,7 @@ import io.github.stslex.workeeper.core.data.dataStore.core.DataStoreProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 
@@ -52,6 +53,18 @@ class PreferencesRestoreJournal(
         }
     }
 
+    suspend fun issuedOwnerForLiveValidation(): RestoreOwnerId? {
+        val epoch = epochs.installEpoch()
+        val prefs = dataStore.data.first()
+        check(epochError(prefs, epoch) == null && prefs[KEY_INSTALL_EPOCH] == epoch.toString())
+        check(!hasForeignRecord(prefs, epoch))
+        val state = checkNotNull(decodeCurrentOrNull(prefs, epoch))
+        check(state.attempt == null && state.activeUndo == null && state.terminalOutbox == null)
+        return prefs[KEY_LOCAL_ASSET_OWNERS].orEmpty().asSequence()
+            .mapNotNull(::parseIssuedOwner)
+            .minByOrNull(RestoreOwnerId::value)
+    }
+
     suspend fun sweepUnusedAssets(remove: (RestoreOwnerId, keepUndo: Boolean) -> Unit) {
         val epoch = epochs.installEpoch()
         dataStore.edit { prefs ->
@@ -61,17 +74,19 @@ class PreferencesRestoreJournal(
             val issued = prefs[KEY_LOCAL_ASSET_OWNERS].orEmpty()
             val retained = issued.toMutableSet()
             for (raw in issued) {
-                val owner = try {
-                    RestoreOwnerId(raw)
-                } catch (_: IllegalArgumentException) {
-                    continue
-                }
+                val owner = parseIssuedOwner(raw) ?: continue
                 val keepUndo = state.activeUndo?.ref?.owner == owner
                 remove(owner, keepUndo)
                 if (!keepUndo) retained.remove(raw)
             }
             if (retained.isEmpty()) prefs.remove(KEY_LOCAL_ASSET_OWNERS) else prefs[KEY_LOCAL_ASSET_OWNERS] = retained
         }
+    }
+
+    private fun parseIssuedOwner(raw: String): RestoreOwnerId? = try {
+        RestoreOwnerId(raw)
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     override suspend fun readProtocol(): RestoreProtocolRead =

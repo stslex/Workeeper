@@ -16,6 +16,10 @@ internal class IosRoomOwner(
     private val process: CoroutineScope,
     private val deadlineMillis: Long,
     private val closeRoom: (AppDatabase) -> Unit = AppDatabase::close,
+    private val queryRoom: suspend (AppDatabase) -> Unit = { db ->
+        db.trainingDao.getById(Uuid.NIL)
+        db.exerciseDao.getById(Uuid.NIL)
+    },
     private val factory: (allowCreate: Boolean) -> AppDatabase,
 ) {
     var database: AppDatabase? = null
@@ -45,10 +49,7 @@ internal class IosRoomOwner(
     }
 
     private suspend fun probeDatabase(db: AppDatabase) {
-        runCatching {
-            db.trainingDao.getById(Uuid.NIL)
-            db.exerciseDao.getById(Uuid.NIL)
-        }.onFailure { failure ->
+        runCatching { queryRoom(db) }.onFailure { failure ->
             if (failure is Exception && failure !is CancellationException) throw IosCandidateRejected(failure)
         }.getOrThrow()
     }

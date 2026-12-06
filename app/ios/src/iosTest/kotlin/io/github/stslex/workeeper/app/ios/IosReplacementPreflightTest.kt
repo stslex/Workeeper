@@ -6,6 +6,7 @@ package io.github.stslex.workeeper.app.ios
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import io.github.stslex.workeeper.core.data.backup.api.restore.ActiveUndo
@@ -171,6 +172,73 @@ class IosReplacementPreflightTest {
         val final = replay.reconcile()
         assertCompensation(final)
         assertEquals("A with late write", label())
+    }
+
+    @Test
+    fun committedIncompleteLiveSchemaCompensatesFromExactUndo() = scenario {
+        commit()
+        val priorDigest = files.undoDigest(prior)
+        removeTrainingTagsWithIntactRoomIdentity(files.livePath)
+        val final = replay.reconcile()
+        assertCompensation(final)
+        assertEquals("A with late write", label())
+        assertEquals(priorDigest, files.undoDigest(prior))
+        assertEquals(final, replay.reconcile())
+    }
+
+    @Test
+    fun committedIncompleteSourcePreservesInstalledRowsAndJournal() = scenario {
+        commit()
+        removeTrainingTagsWithIntactRoomIdentity(files.assets + "/" + files.staged(source))
+        assertIncompleteRecoveryStaysPending(RestoreAttempt.Phase.Committed)
+    }
+
+    @Test
+    fun committedReplayReclaimsOnlyItsInterruptedValidationCopy() = scenario {
+        commit()
+        val fs = FileSystem.SYSTEM
+        val owned = files.assets.toPath() / "validation_$owner.db.creating"
+        val unrelated = files.assets.toPath() / "validation_${newRestoreOwner()}.db.creating"
+        fs.write(owned) { writeUtf8("incomplete validation copy") }
+        fs.write(unrelated) { writeUtf8("unrelated") }
+        val final = replay.reconcile()
+        assertEquals(owner, assertIs<RestoreTerminal.RestoreSucceeded>(final.terminalOutbox).owner)
+        assertEquals(undo, final.activeUndo?.ref)
+        assertEquals("B", label())
+        assertTrue(!fs.exists(owned), "Replay did not reclaim the owned partial validation copy")
+        assertEquals("unrelated", fs.read(unrelated) { readUtf8() })
+    }
+
+    @Test
+    fun transientLiveRoomOpenFailureKeepsCommittedForRetry() = scenario {
+        commit()
+        val retained = replay.current()
+        assertEquals(RestoreAttempt.Phase.Committed, retained.attempt?.phase)
+        assertEquals(owner, retained.attempt?.id)
+        assertNull(retained.terminalOutbox)
+        val undoDigest = files.undoDigest(undo)
+        val priorDigest = files.undoDigest(prior)
+        candidateOpenPath = "$supportRoot/unavailable.db"
+        val failure = assertFails { replay.reconcile() }
+        assertTrue(generateSequence(failure) { it.cause }.any { it is SQLiteException }, failure.toString())
+        assertEquals(retained, replay.current(), "Room could not open the file but the committed journal changed")
+        assertEquals("B", label())
+        assertEquals(undoDigest, files.undoDigest(undo))
+        assertEquals(priorDigest, files.undoDigest(prior))
+        restoreLiveRoomAccess()
+        val final = replay.reconcile()
+        assertEquals(owner, assertIs<RestoreTerminal.RestoreSucceeded>(final.terminalOutbox).owner)
+        assertEquals(undo, final.activeUndo?.ref)
+        assertNull(final.attempt)
+        assertEquals("B", label())
+    }
+
+    @Test
+    fun preparedIncompleteUndoPreservesInstalledRowsAndJournal() = scenario {
+        prepare()
+        files.install(files.staged(source))
+        removeTrainingTagsWithIntactRoomIdentity(files.assets + "/" + files.undo(undo))
+        assertIncompleteRecoveryStaysPending(RestoreAttempt.Phase.Prepared)
     }
 
     @Test
@@ -386,8 +454,9 @@ class IosReplacementPreflightTest {
             (root + "/journal.preferences_pb").toPath()
         }
         val journal = PreferencesRestoreJournal(store, epochs, requireEnvelope = true)
+        var candidateOpenPath = files.livePath
         private val room = IosRoomOwner(CoroutineScope(job + Dispatchers.IO), 10_000) { create ->
-            buildIosDatabaseAt(files.livePath, create)
+            buildIosDatabaseAt(candidateOpenPath, create)
         }
         val owner = newRestoreOwner()
         val source = RestoreSourceRef(owner)
@@ -395,7 +464,19 @@ class IosReplacementPreflightTest {
         val prior = UndoRef(newRestoreOwner())
         private val row = Uuid.random()
         private val context = RestoreInProgressContext(APP_DATABASE_VERSION, 1, "fixture", 2)
-        val replay = IosReplacementPreflight(journal, files, { room.verified(false) }, room::close, { _, _ -> })
+        private val validation = IosStagingValidation(CoroutineScope(job + Dispatchers.IO), 10_000, files)
+        val replay = IosReplacementPreflight(
+            journal,
+            files,
+            validation,
+            { room.verified(false) },
+            room::close,
+        ) { _, _ -> }
+
+        suspend fun restoreLiveRoomAccess() {
+            candidateOpenPath = files.livePath
+            room.discardRejectedCandidate()
+        }
 
         suspend fun create() {
             epochs.installEpoch()
@@ -461,6 +542,25 @@ class IosReplacementPreflightTest {
             assertNull(final.attempt)
             val terminal = assertIs<RestoreTerminal.RestoreFailed>(final.terminalOutbox)
             assertTrue(terminal.owner != owner && terminal.owner != prior.owner)
+        }
+
+        suspend fun assertIncompleteRecoveryStaysPending(phase: RestoreAttempt.Phase) {
+            val retained = replay.current()
+            assertEquals(owner, retained.attempt?.id)
+            assertEquals(phase, retained.attempt?.phase)
+            assertEquals(prior, retained.activeUndo?.ref)
+            assertNull(retained.terminalOutbox)
+            val images = listOf(files.staged(source), files.undo(undo), files.undo(prior))
+            fun digests() = images.associateWith { name ->
+                FileSystem.SYSTEM.read(files.assets.toPath() / name) { readByteString().sha256() }
+            }
+            val digestsBefore = digests()
+            repeat(2) {
+                assertFails("$phase replay accepted an incomplete image") { replay.reconcile() }
+                assertEquals(retained, replay.current())
+                assertEquals("B", label())
+                assertEquals(digestsBefore, digests())
+            }
         }
 
         private suspend fun createImage(path: String, name: String) {

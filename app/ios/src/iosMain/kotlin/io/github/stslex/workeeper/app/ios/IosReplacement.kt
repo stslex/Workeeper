@@ -27,6 +27,7 @@ internal class IosReplacement(
     private val replay = IosReplacementPreflight(
         journal,
         files,
+        host.staging,
         host::verifyExistingCandidate,
         host::closeDatabase,
         barrier,
@@ -55,16 +56,19 @@ internal class IosReplacement(
         staged.exceptionOrNull()?.let { return IosReplacementResult.Rejected(owner, it) }
 
         val attempt = RestoreAttempt.Restore(owner, RestoreAttempt.Phase.Prepared, context, undo, source)
-        var claiming = false
+        var requiresRecovery = false
         var committed = false
         return runCatching {
             val db = host.quiesceForReplacement(original)
             withContext(Dispatchers.IO) {
                 checkpointLiveDatabase(db)
-                files.captureUndo(source, undo)
-                files.verifyAsset(files.undo(undo))
+                // Publication can succeed before a directory sync reports failure.
+                requiresRecovery = true
+                runCatching { files.captureUndo(source, undo) }
+                    .onFailure { requiresRecovery = undoMayHaveBeenPublished(undo, it) }
+                    .getOrThrow()
             }
-            claiming = true
+            host.staging.verifyUndo(undo)
             check(journal.beginAttempt(attempt)) { "Restore claim is ambiguous" }
             barrier(IosReplacementBarrier.Prepared, owner)
             host.closeDatabase()
@@ -75,13 +79,16 @@ internal class IosReplacement(
             barrier(IosReplacementBarrier.Committed, owner)
             activate(owner)
         }.getOrElse { failure ->
-            if (claiming) {
+            if (requiresRecovery) {
                 host.block(failure)
                 if (committed) IosReplacementResult.CommittedWithEffectsPending(owner, failure)
                 else IosReplacementResult.RecoveryRequired(owner, failure)
             } else {
                 runCatching { host.resumeAfterRejection(original, failure) }.fold(
-                    onSuccess = { IosReplacementResult.Rejected(owner, failure) },
+                    onSuccess = {
+                        sweepUnusedAssets()
+                        IosReplacementResult.Rejected(owner, failure)
+                    },
                     onFailure = { IosReplacementResult.RecoveryRequired(owner, it) },
                 )
             }
@@ -92,16 +99,20 @@ internal class IosReplacement(
         host.staging.finish()
         val state = replay.reconcile()
         val terminal = state.terminalOutbox
-        host.armCandidate(allowCreate = allowCreate && state.activeUndo == null && terminal == null)
+        val idle = state.activeUndo == null && terminal == null
+        val scratchOwner = if (idle) storage.journal.issuedOwnerForLiveValidation() else null
+        // An issued name owns scratch only. Its abandoned undo may already be gone.
+        if (scratchOwner != null) {
+            host.closeDatabase()
+            host.staging.verifyLive(scratchOwner)
+        }
+        host.armCandidate(allowCreate = allowCreate && idle && scratchOwner == null)
         val pending = terminal?.let {
             host.deliverTerminal(terminal)
             barrier(IosReplacementBarrier.Delivered, terminal.owner)
             acknowledgeDelivered(terminal)
         }
-        withContext(Dispatchers.IO) {
-            runCatching { storage.journal.sweepUnusedAssets(files::removeUnused) }
-                .onFailure { Log.tag("IosReplacement").e(it, "Restore file cleanup will retry") }
-        }
+        sweepUnusedAssets()
         host.admitCandidate()
         return when {
             owner != null && terminal is RestoreTerminal.RestoreFailed -> IosReplacementResult.Compensated(
@@ -110,6 +121,18 @@ internal class IosReplacement(
             )
             owner != null && pending != null -> IosReplacementResult.CommittedWithEffectsPending(owner, pending)
             else -> IosReplacementResult.Serving(owner, terminal)
+        }
+    }
+
+    private fun undoMayHaveBeenPublished(undo: UndoRef, failure: Throwable): Boolean =
+        runCatching { files.existingAsset(files.undo(undo)) }
+            .onFailure(failure::addSuppressed)
+            .getOrDefault(true)
+
+    private suspend fun sweepUnusedAssets() {
+        withContext(Dispatchers.IO) {
+            runCatching { storage.journal.sweepUnusedAssets(files::removeUnused) }
+                .onFailure { Log.tag("IosReplacement").e(it, "Restore file cleanup will retry") }
         }
     }
 
@@ -155,10 +178,8 @@ internal class IosReplacement(
                     dialog.undoRef,
                     RestoreAttempt.RollbackOrigin.UserUndo,
                 )
-                withContext(Dispatchers.IO) {
-                    files.verifyAsset(files.undo(undo.sourceRef))
-                    files.checkRollbackCapacity(undo.sourceRef)
-                }
+                host.staging.verifyUndo(undo.sourceRef)
+                withContext(Dispatchers.IO) { files.checkRollbackCapacity(undo.sourceRef) }
                 runCatching { host.quiesceForReplacement(original) }.onFailure { failure ->
                     host.resumeAfterRejection(original, failure)
                     return

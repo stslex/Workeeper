@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreInProgressContext
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreProtocolRead
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreStateRepository
@@ -30,7 +33,7 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import kotlin.uuid.Uuid
 
-internal class IosRestoreTestSandbox {
+internal class IosRestoreTestSandbox(io: IosRestoreSyscalls = DarwinRestoreSyscalls) {
     private val root = NSTemporaryDirectory().trimEnd('/') + "/phase-nine-" + Uuid.random()
     private val job = SupervisorJob()
     private val epochs = IosInstallEpochSource(applicationSupport = { NSURL.fileURLWithPath(root) })
@@ -38,7 +41,7 @@ internal class IosRestoreTestSandbox {
         (root + "/journal.preferences_pb").toPath()
     }
     val journal = PreferencesRestoreJournal(store, epochs, requireEnvelope = true)
-    val files = IosRestoreFiles { root }
+    val files = IosRestoreFiles(io) { root }
     val row = Uuid.random()
     val context = RestoreInProgressContext(APP_DATABASE_VERSION, 1, "local", 2)
 
@@ -109,4 +112,26 @@ internal class IosRestoreTestSandbox {
         if (preserveFiles) return
         withContext(Dispatchers.IO) { check(NSFileManager.defaultManager.removeItemAtPath(root, null)) }
     }
+}
+
+internal suspend fun removeTrainingTagsWithIntactRoomIdentity(path: String) = withContext(Dispatchers.IO) {
+    BundledSQLiteDriver().open(path).use { db ->
+        val identity = db.singleText("SELECT identity_hash FROM room_master_table")
+        check(identity.isNotEmpty())
+        db.execSQL("DROP TABLE training_tag_table")
+        check(db.singleText("SELECT identity_hash FROM room_master_table") == identity)
+        check(db.singleText("PRAGMA integrity_check") == "ok")
+        db.prepare("PRAGMA foreign_key_check").use { check(!it.step()) }
+    }
+}
+
+private fun SQLiteConnection.singleText(sql: String): String = prepare(sql).use { result ->
+    check(result.step())
+    val value = result.getText(0)
+    check(!result.step())
+    value
+}
+
+internal suspend fun IosRestoreFiles.undoDigest(ref: UndoRef) = withContext(Dispatchers.IO) {
+    FileSystem.SYSTEM.read(assets.toPath() / undo(ref)) { readByteString().sha256() }
 }
