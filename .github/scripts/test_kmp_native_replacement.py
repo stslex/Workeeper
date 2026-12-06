@@ -7,8 +7,12 @@ import unittest
 from unittest.mock import patch
 import uuid
 
+from ios_replacement_crashes import expected
 from ios_replacement_mutations import CONTROLS, validate_mutations
-from ios_replacement_results import POINTS, validate_crash_cases
+from ios_replacement_results import (
+    POINTS, validate_barrier_sample, validate_crash_cases, validate_launches, validate_recovery_observations,
+    validate_warm_observations,
+)
 from kmp_native_evidence import chdir
 
 
@@ -69,6 +73,97 @@ class CrashEvidenceTest(unittest.TestCase):
         self.cases["Renamed"]["observed_pre_kill"] = "A"
         with self.assertRaisesRegex(ValueError, "dataset differs"):
             self.verify()
+
+    def test_pre_kill_sql_must_match_the_observed_barrier_and_the_case(self):
+        rows = [list(row) for row in expected(["B"], self.nonce)]
+        case = dict(self.cases["Renamed"], live_rows_before_kill=rows)
+        sample = {"barrier": case["barrier"].copy(), "live_rows": rows}
+        validate_barrier_sample("Renamed", case, sample, self.nonce)
+        sample["live_rows"] = [list(row) for row in expected(["A", "Late A"], self.nonce)]
+        with self.assertRaisesRegex(ValueError, "barrier SQL rows differ"):
+            validate_barrier_sample("Renamed", case, sample, self.nonce)
+        sample["live_rows"] = rows
+        sample["barrier"]["pid"] += 1
+        with self.assertRaisesRegex(ValueError, "barrier receipt differs"):
+            validate_barrier_sample("Renamed", case, sample, self.nonce)
+
+    def test_warm_sample_can_have_a_new_receipt_in_the_same_serving_process(self):
+        rows = [list(row) for row in expected(["B"], self.nonce)]
+        serving = dict(self.cases["Committed"]["barrier"], barrier="Serving", phase="B", case_nonce=unique())
+        case = {"barrier": serving, "live_rows": rows}
+        sample = {"barrier": dict(serving, receipt=unique()), "live_rows": rows}
+        validate_barrier_sample("Warm", case, sample, self.nonce)
+        sample["barrier"]["launch"] = unique()
+        with self.assertRaisesRegex(ValueError, "barrier receipt differs"):
+            validate_barrier_sample("Warm", case, sample, self.nonce)
+
+    def test_delivered_owner_type_and_undo_must_agree_with_recovery_receipts(self):
+        case = self.cases["Prepared"]
+        owner = unique()
+        delivered = dict(case["relaunch"], barrier="Delivered", owner=owner, phase="RestoreFailed",
+                         prior_undo=case["active_undo"])
+        admissions = [dict(barrier="Admitted", launch=launch, prior_undo=case["active_undo"])
+                      for launch in (delivered["launch"], unique(), case["post_write"]["launch"])]
+        case.update(relaunch=delivered, terminal_owner=owner, intermediate_launch=admissions[1], post_write=admissions[2])
+        finalized = dict(delivered, barrier="Finalized", receipt=unique())
+        events = [delivered, finalized, *admissions]
+        validate_recovery_observations(case, events)
+        for key in ("terminal_owner", "terminal", "active_undo"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "terminal differs from raw delivery"):
+                validate_recovery_observations(dict(case, **{key: "altered"}), events)
+        for previous in (case["barrier"]["owner"], case["barrier"]["prior_undo"]):
+            replay = dict(delivered, owner=previous)
+            with self.subTest(previous=previous), self.assertRaisesRegex(ValueError, "compensation reused restore owner"):
+                validate_recovery_observations(dict(case, relaunch=replay, terminal_owner=previous), [replay, *admissions])
+        admissions[0]["prior_undo"] = case["barrier"]["owner"]
+        with self.assertRaisesRegex(ValueError, "active undo differs from raw admission"):
+            validate_recovery_observations(case, events)
+
+    def test_only_initial_launch_may_run_the_fixture(self):
+        launches = [dict(barrier="Launch", launch=unique(), phase=phase, owner="", prior_undo="")
+                    for phase in ("Fixture", "Normal", "Normal", "Normal")]
+        initial = launches[0]["launch"]
+        validate_launches("Committed", initial, launches)
+        for index in range(len(launches)):
+            altered = launches.copy()
+            altered[index] = dict(launches[index], phase="Normal" if index == 0 else "Fixture")
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, "wrong launch role"):
+                validate_launches("Committed", initial, altered)
+
+    def test_committed_finalization_and_delivery_must_share_an_outcome(self):
+        case = self.cases["Committed"]
+        owner = case["barrier"]["owner"]
+        delivered = dict(case["relaunch"], barrier="Delivered", phase="RestoreSucceeded", owner=owner, prior_undo=owner)
+        finalized = dict(delivered, barrier="Finalized", receipt=unique())
+        admissions = [dict(barrier="Admitted", launch=launch, prior_undo=owner)
+                      for launch in (delivered["launch"], unique(), case["post_write"]["launch"])]
+        case.update(relaunch=delivered, terminal_owner=owner, intermediate_launch=admissions[1], post_write=admissions[2])
+        events = [delivered, *admissions]
+        validate_recovery_observations(case, [finalized, *events])
+        for key in ("owner", "prior_undo", "phase", "launch", "pid"):
+            altered = dict(finalized, **{key: "altered"})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "finalization differs from raw delivery"):
+                validate_recovery_observations(case, [altered, *events])
+        case["barrier"] = dict(case["barrier"], barrier="Delivered")
+        validate_recovery_observations(case, events)
+        with self.assertRaisesRegex(ValueError, "terminal finalized again after delivery"):
+            validate_recovery_observations(case, [finalized, *events])
+
+    def test_warm_requires_the_distinct_timeout_and_successor_receipts(self):
+        serving = dict(self.cases["Committed"]["barrier"], barrier="Serving", phase="B")
+        timeout = dict(serving, barrier="LeaseTimedOut", phase="2", owner=unique(), receipt=unique())
+        successor = dict(serving, barrier="SuccessorAdmitted", phase="2/3", receipt=unique())
+        case = dict(barrier=serving, timeout=timeout, successor=successor)
+        validate_warm_observations(case, [serving, timeout, successor])
+        with self.assertRaisesRegex(ValueError, "incomplete warm ownership proof"):
+            validate_warm_observations(dict(case, timeout=serving, successor=serving), [serving])
+        for changes, reason in (({"owner": timeout["owner"]}, "wrong warm admission owner"),
+                                ({"prior_undo": serving["owner"]}, "wrong warm admission owner"),
+                                ({"phase": "2/2"}, "wrong warm admission generations"),
+                                ({"phase": "1/3"}, "wrong warm admission generations")):
+            altered = dict(successor, **changes)
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, reason):
+                validate_warm_observations(dict(case, successor=altered), [serving, timeout, altered])
 
 
 class MutationArchiveTest(unittest.TestCase):
