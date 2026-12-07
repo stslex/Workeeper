@@ -41,11 +41,27 @@ class CrashEvidenceTest(unittest.TestCase):
     def verify(self):
         validate_crash_cases(self.cases, self.tree, self.bundle, self.nonce)
 
-    def test_all_three_real_barriers_required(self):
+    def test_all_four_process_kill_cases_are_required(self):
         self.verify()
-        del self.cases["Renamed"]
-        with self.assertRaisesRegex(ValueError, "missing durable crash case"):
-            self.verify()
+        for point in ("Prepared", "Renamed", "Committed", "Delivered"):
+            remaining = {name: case for name, case in self.cases.items() if name != point}
+            with self.subTest(point=point), self.assertRaisesRegex(ValueError, "missing durable crash case"):
+                validate_crash_cases(remaining, self.tree, self.bundle, self.nonce)
+
+    def test_interrupted_delivery_retains_b_and_the_followup_write(self):
+        case = self.cases["Delivered"]
+        case.update(observed_pre_kill="B", observed_recovery="B", late_write_present=False, post_write_survived=True)
+        self.verify()
+        for changes, reason in (
+            ({"observed_pre_kill": "A"}, "dataset differs from durable phase"),
+            ({"observed_recovery": "A"}, "dataset differs from durable phase"),
+            ({"post_write_survived": False}, "missing durable post-recovery write"),
+            ({"observed_recovery": "A", "post_write_survived": False}, "dataset differs from durable phase"),
+            ({"late_write_present": True}, "late-write sentinel mismatch"),
+        ):
+            with self.subTest(changes=changes), patch.dict(case, changes):
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify()
 
     def test_barrier_receipt_cannot_be_reused_for_normal_launch(self):
         case = self.cases["Committed"]

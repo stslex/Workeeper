@@ -6,7 +6,7 @@ import uuid
 from ios_app_results import require
 
 POINTS = {"Prepared": ("Prepared", "A", "A"), "Renamed": ("Prepared", "B", "A"),
-          "Committed": ("Committed", "B", "B")}
+          "Committed": ("Committed", "B", "B"), "Delivered": ("Finalized", "B", "B")}
 
 
 def check_ids(values, label):
@@ -34,9 +34,9 @@ def validate_crash_cases(cases, source, bundle, run_nonce):
                 "wrong undo owner after process loss")
         require(case["terminal"] == ("RestoreSucceeded" if recovered == "B" else "RestoreFailed"),
                 "wrong terminal origin")
-        require(case["signal"] == 9 and case["exit_observed"] and case["post_write_survived"],
-                "missing process exit or durable post-recovery write")
-        require(case["late_write_present"] == (recovered == "A"), "late-write sentinel mismatch")
+        require(case["signal"] == 9 and case["exit_observed"] is True, "missing process exit")
+        require(case["post_write_survived"] is True, "missing durable post-recovery write")
+        require(case["late_write_present"] is (recovered == "A"), "late-write sentinel mismatch")
         for event in (before, after, again):
             require(event["source_tree"] == source and event["nonce"] == run_nonce, "wrong crash source or nonce")
             require(event["bundle"] == bundle and event["udid"] == before["udid"], "installation changed during recovery")
@@ -134,7 +134,7 @@ def validate_replacement_archive(root, source):
     require(data["source_tree"] == source, "wrong replacement source")
     require(data["build"] == validate_embed((root / "build.log").read_text()), "replacement build mismatch")
     cases = data["cases"]
-    require(set(cases) == {"Warm", "Prepared", "Renamed", "Committed", "Delivered"}, "missing replacement case")
+    require(set(cases) == {"Warm", *POINTS}, "missing replacement case")
     validate_crash_cases({point: cases[point] for point in POINTS}, source, BUNDLE, nonce)
     devices, pids, ids, tokens = set(), set(), set(), set()
     for point, case in cases.items():
@@ -195,8 +195,3 @@ def validate_replacement_archive(root, source):
             validate_warm_observations(case, events)
         else:
             validate_recovery_observations(case, events)
-            if point == "Delivered":
-                require(before["barrier"] == "Delivered" and before["phase"] == "Finalized" and
-                        case["terminal_owner"] == before["owner"] and case["active_undo"] == before["owner"] and
-                        case["terminal"] == "RestoreSucceeded" and case["exit_observed"] and case["signal"] == 9,
-                        "interrupted delivery did not replay the finalized owner")
