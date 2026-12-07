@@ -9,12 +9,18 @@ final class ReplacementRowsTests: WorkeeperUITestCase {
             format: "identifier BEGINSWITH %@ AND label == %@", "AllTrainingsItemName_", name))
     }
 
-    private func checkpoint(_ stage: String) throws {
+    @discardableResult
+    private func signalCheckpoint(_ stage: String) throws -> (URL, String) {
         let token = try XCTUnwrap(ProcessInfo.processInfo.environment["PHASE_NINE_CASE"])
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PhaseNine-" + token, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try token.write(to: directory.appendingPathComponent(stage + ".ready"), atomically: true, encoding: .utf8)
+        return (directory, token)
+    }
+
+    private func checkpoint(_ stage: String) throws {
+        let (directory, token) = try signalCheckpoint(stage)
         let reply = directory.appendingPathComponent(stage + ".continue")
         let released = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (try? String(contentsOf: reply, encoding: .utf8)) == token
@@ -23,6 +29,7 @@ final class ReplacementRowsTests: WorkeeperUITestCase {
     }
 
     private func launchFixture() throws {
+        try signalCheckpoint("runner-started")
         for key in ["PHASE_NINE_POINT", "PHASE_NINE_CASE", "PHASE_NINE_NONCE", "PHASE_NINE_SOURCE"] {
             app.launchEnvironment[key] = try XCTUnwrap(ProcessInfo.processInfo.environment[key])
         }
