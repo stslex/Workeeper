@@ -104,35 +104,44 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
             return probe()
         return wait_until(checked, timeout, reason)
 
-    handshake = None
-
-    def checkpoint_ready(stage):
-        marker = handshake / (stage + ".ready")
+    def checkpoint_ready(directory, stage):
+        marker = directory / (stage + ".ready")
         if not marker.is_file():
             return False
         require(not marker.is_symlink() and marker.read_text() == token, "wrong test runner checkpoint")
         return True
 
+    last_observed = None
+
     def runner_started():
-        nonlocal handshake
-        if handshake is None:
-            try:
-                lookup = subprocess.run(["xcrun", "simctl", "get_app_container", udid, RUNNER, "data"],
-                                        capture_output=True, text=True, timeout=5)
-            except subprocess.TimeoutExpired:
-                return False
-            if lookup.returncode:
-                return False
+        nonlocal last_observed
+        try:
+            lookup = subprocess.run(["xcrun", "simctl", "get_app_container", udid, RUNNER, "data"],
+                                    capture_output=True, text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            return False
+        if lookup.returncode:
+            return False
+        try:
             data = Path(lookup.stdout.strip()).resolve(strict=True)
             require(udid in data.parts, "test runner on another simulator")
-            handshake = data / "Library/Caches" / ("PhaseNine-" + token)
-        return checkpoint_ready("runner-started")
+            if data != last_observed:
+                print(f"{point} observed XCTRunner data container {data.name} on {udid}", flush=True)
+                last_observed = data
+            directory = data / "Library/Caches" / ("PhaseNine-" + token)
+            if not checkpoint_ready(directory, "runner-started"):
+                return False
+        except FileNotFoundError:
+            # The placeholder data container can disappear during XCTest deployment.
+            return False
+        print(f"{point} accepted XCTRunner data container {data.name} on {udid}", flush=True)
+        return directory
 
     started = time.monotonic()
-    wait(runner_started, 360, "XCTest runner startup")
+    handshake = wait(runner_started, 360, "XCTest runner startup")
     test_entry = time.monotonic()
     print(f"{point} XCTest started after {test_entry - started:.1f}s", flush=True)
-    wait(lambda: checkpoint_ready("deployed"), 180, "fixture deployment readiness")
+    wait(lambda: checkpoint_ready(handshake, "deployed"), 180, "fixture deployment readiness")
     print(f"{point} fixture ready {time.monotonic() - test_entry:.1f}s after XCTest entry", flush=True)
     baseline = deployment(udid)
     data = Path(baseline["container"])
@@ -160,7 +169,7 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
         return event
 
     def release_test(stage):
-        require(checkpoint_ready(stage), "missing test runner checkpoint")
+        require(checkpoint_ready(handshake, stage), "missing test runner checkpoint")
         (handshake / (stage + ".continue")).write_text(token)
 
     observe("baseline")
