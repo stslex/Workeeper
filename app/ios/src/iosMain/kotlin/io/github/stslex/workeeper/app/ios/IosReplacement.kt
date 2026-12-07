@@ -179,7 +179,7 @@ internal class IosReplacement(
                     RestoreAttempt.RollbackOrigin.UserUndo,
                 )
                 host.staging.verifyUndo(undo.sourceRef)
-                withContext(Dispatchers.IO) { files.checkRollbackCapacity(undo.sourceRef) }
+                if (!withContext(Dispatchers.IO) { files.hasRollbackCapacity(undo.sourceRef) }) return
                 runCatching { host.quiesceForReplacement(original) }.onFailure { failure ->
                     host.resumeAfterRejection(original, failure)
                     return

@@ -204,7 +204,7 @@ private class SupersededChoices(
     }
 }
 
-private suspend fun chooseThroughStore(
+internal suspend fun chooseThroughStore(
     runtime: IosRuntime,
     graph: IosAppGraph,
     epochs: DialogReadEpoch,
@@ -235,7 +235,7 @@ private suspend fun chooseThroughStore(
     }
 }
 
-private class DialogReadEpoch(private val delegate: InstallEpochSource) : InstallEpochSource {
+internal class DialogReadEpoch(private val delegate: InstallEpochSource) : InstallEpochSource {
     private val reader = MutableStateFlow<CompletableDeferred<Unit>?>(null)
 
     fun nextDialogRead() = CompletableDeferred<Unit>().also { check(reader.compareAndSet(null, it)) }

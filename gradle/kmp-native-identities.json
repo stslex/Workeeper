@@ -1285,7 +1285,9 @@
       "longCollectorFinishesDatabaseCleanupBeforeRefresh",
       "failedTerminalWriteSealsWorkAndRetryDeliversTheOriginalOwner",
       "supersededUndoDelayedChoiceLeavesNewerUndoUsable",
-      "supersededUndoResurfacedConfirmationKeepsNewerRestoreServing"
+      "supersededUndoResurfacedConfirmationKeepsNewerRestoreServing",
+      "confirmUndoKeepsServingOneByteShortAndAppliesAtCapacity",
+      "confirmUndoRestoresExactPreImageAtCapacity"
     ],
     "io.github.stslex.workeeper.app.ios.IosJournalOwnershipTest": [
       "invalidPopulatedEpochsSealReadsAndMutations",

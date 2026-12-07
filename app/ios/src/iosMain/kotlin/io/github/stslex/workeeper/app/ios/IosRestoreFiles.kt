@@ -125,8 +125,13 @@ internal class IosRestoreFiles(
         }
     }
 
-    fun checkRollbackCapacity(ref: UndoRef) = directory(assets) { owned ->
-        checkCapacity(fileSize(owned, undo(ref)))
+    fun hasRollbackCapacity(ref: UndoRef): Boolean = directory(assets) { owned ->
+        val undoSize = fileSize(owned, undo(ref))
+        hasRestoreCapacity(io.availableBytes(assets), undoSize)
+    }
+
+    fun checkRollbackCapacity(ref: UndoRef) {
+        check(hasRollbackCapacity(ref)) { "Insufficient restore capacity" }
     }
 
     fun existingAsset(name: String): Boolean = directory(assets) { owned -> existsRegular(owned, name) }
@@ -156,13 +161,18 @@ internal class IosRestoreFiles(
 }
 
 internal fun requireRestoreCapacity(available: Long, vararg sizes: Long) {
+    check(hasRestoreCapacity(available, *sizes)) { "Insufficient restore capacity" }
+}
+
+private fun hasRestoreCapacity(available: Long, vararg sizes: Long): Boolean {
     var remaining = available
     require(remaining >= 0) { "Invalid capacity" }
     for (size in sizes) {
-        require(size >= 0 && remaining >= size) { "Insufficient restore capacity" }
+        require(size >= 0) { "Invalid restore size" }
+        if (size > remaining) return false
         remaining -= size
     }
-    check(remaining >= CAPACITY_MARGIN) { "Insufficient restore capacity" }
+    return remaining >= CAPACITY_MARGIN
 }
 
 private const val CAPACITY_MARGIN = 16L * 1024 * 1024

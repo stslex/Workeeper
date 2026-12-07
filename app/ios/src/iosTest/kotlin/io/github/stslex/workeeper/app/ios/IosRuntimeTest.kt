@@ -229,6 +229,16 @@ class IosRuntimeTest {
     }
 
     @Test
+    fun confirmUndoKeepsServingOneByteShortAndAppliesAtCapacity() = onMain {
+        verifyUndoCapacity(StartupImages, rejectFirst = true) { servingGraph() }
+    }
+
+    @Test
+    fun confirmUndoRestoresExactPreImageAtCapacity() = onMain {
+        verifyUndoCapacity(StartupImages, rejectFirst = false) { servingGraph() }
+    }
+
+    @Test
     fun cleanupRegistrySweepsOnlyVerifiedOrphans() = onMain {
         compareRegistryCleanup { sandbox ->
             IosRuntime(StartupImages, { false }, sandbox::open, storage = sandbox.storage())
