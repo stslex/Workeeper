@@ -7,17 +7,94 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from ios_replacement_crashes import expected
+from ios_replacement_crashes import BUNDLE, TEST, WARM_TEST, expected
 from ios_replacement_mutations import CONTROLS, validate_mutations
 from ios_replacement_results import (
     POINTS, validate_barrier_sample, validate_crash_cases, validate_launches, validate_recovery_observations,
-    validate_warm_observations,
+    validate_relaunch_checkpoints, validate_replacement_archive, validate_warm_observations,
 )
 from kmp_native_evidence import chdir
 
 
 def unique():
     return str(uuid.uuid4())
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value))
+
+
+def write_archive_case(folder, tree, nonce, first_pid):
+    point, udid = folder.name, unique()
+    raw = folder / "observations"
+    raw.mkdir(parents=True)
+    container = "/owned/" + udid + "/Application"
+    baseline = dict(container=container, executable=container + "/Workeeper", executable_inode=3,
+                    bundle_inode=2, container_inode=1)
+    identity = dict(source_tree=tree, nonce=nonce, case_nonce=unique(), udid=udid, bundle=BUNDLE)
+
+    def event(process, barrier, phase, owner="", prior_undo="", filename=None):
+        data = dict(identity, **process, container=container, barrier=barrier, phase=phase, owner=owner,
+                    prior_undo=prior_undo, receipt=unique())
+        write_json(raw / (filename or f"{process['launch']}-{barrier}.json"), data)
+        return data
+
+    def launch(offset):
+        process = dict(pid=first_pid + offset, launch=unique())
+        event(process, "Launch", "Fixture" if offset == 0 else "Normal")
+        return process
+
+    initial, owner, prior = launch(0), unique(), unique()
+    stages, checkpoints = ["baseline", "barrier"], {}
+    rows = expected(["A", "Late A"] if point == "Prepared" else ["B"], nonce)
+    if point == "Warm":
+        before = event(initial, "Serving", "B", owner, prior, "Serving.json")
+        case = dict(barrier=before, live_rows=rows,
+                    timeout=event(initial, "LeaseTimedOut", "2", unique(), prior),
+                    successor=event(initial, "SuccessorAdmitted", "2/3", owner, prior))
+    else:
+        phase, live, recovered = POINTS[point]
+        before = event(initial, point, phase, owner, prior, point + ".json")
+        active = owner if recovered == "B" else prior
+        terminal = "RestoreSucceeded" if recovered == "B" else "RestoreFailed"
+        terminal_owner = owner if recovered == "B" else unique()
+        write_json(folder / "kill.json", dict(initial, signal=9, executable=baseline["executable"], remaining_pids=[]))
+        stages.extend(["exit", "relaunch-1", "relaunch-2", "relaunch-3"])
+        recovered_process = launch(1)
+        delivery = event(recovered_process, "Delivered", terminal, terminal_owner, active)
+        if point != "Delivered":
+            event(recovered_process, "Finalized", terminal, terminal_owner, active)
+        admissions = []
+        for stage, process in zip(("deployed", "post-acknowledgement", "post-write"),
+                                  (recovered_process, launch(2), launch(3))):
+            receipt = event(process, "Admitted", "1", prior_undo=active)
+            admissions.append(receipt)
+            payload = (raw / (process["launch"] + "-Admitted.json")).read_bytes()
+            checkpoints[stage] = dict(process, admission_sha256=hashlib.sha256(payload).hexdigest())
+        case = dict(barrier=before, live_rows_before_kill=rows, relaunch=delivery, intermediate_launch=admissions[1],
+                    post_write=admissions[2], observed_pre_kill=live, observed_recovery=recovered, active_undo=active,
+                    terminal=terminal, terminal_owner=terminal_owner, signal=9, exit_observed=True,
+                    post_write_survived=True, late_write_present=recovered == "A")
+    write_json(folder / "barrier.json", dict(barrier=before, live_rows=rows))
+    write_json(folder / "deployment.json", dict(identity, baseline=baseline, point=point, relaunches=checkpoints,
+                                               observations=dict.fromkeys(stages + ["completion"], baseline)))
+    for name in ("install-before.log", "install-after.log"):
+        (folder / name).write_text(f"TransactionLog] {BUNDLE}/ Success (End) : Install (New)\n")
+    write_json(folder / "case.json", case)
+    write_json(folder / "xcode-exit.json", 0)
+    device = dict(deviceId=udid, architecture="arm64", platform="iOS Simulator")
+    test = WARM_TEST if point == "Warm" else TEST
+    test_node = dict(nodeType="Test Case", result="Passed", nodeIdentifierURL="test://com.apple.xcode/Workeeper/" + test)
+    bundle = folder / "Recovery.xcresult"
+    bundle.mkdir()
+    for view, data in (
+        ("summary", dict(devicesAndConfigurations=[{"device": device}], result="Passed", totalTestCount=1,
+                         passedTests=1, failedTests=0, expectedFailures=0, skippedTests=0)),
+        ("tests", dict(devices=[device], testNodes=[test_node])),
+    ):
+        write_json(folder / (view + ".json"), data)
+        write_json(bundle / (view + ".json"), data)
+    return case
 
 
 class CrashEvidenceTest(unittest.TestCase):
@@ -62,6 +139,62 @@ class CrashEvidenceTest(unittest.TestCase):
             with self.subTest(changes=changes), patch.dict(case, changes):
                 with self.assertRaisesRegex(ValueError, reason):
                     self.verify()
+
+    def test_summary_launch_roles_match_each_external_checkpoint(self):
+        case = self.cases["Delivered"]
+        case["intermediate_launch"] = dict(case["post_write"], pid=404, launch=unique())
+        checkpoints = {}
+        with TemporaryDirectory() as directory:
+            raw = Path(directory)
+            for stage, role in (("deployed", "relaunch"), ("post-acknowledgement", "intermediate_launch"),
+                                ("post-write", "post_write")):
+                event = case[role]
+                payload = json.dumps(dict(event, barrier="Admitted")).encode()
+                (raw / (event["launch"] + "-Admitted.json")).write_bytes(payload)
+                checkpoints[stage] = {"launch": event["launch"], "pid": event["pid"],
+                                      "admission_sha256": hashlib.sha256(payload).hexdigest()}
+            validate_relaunch_checkpoints(case, raw, checkpoints)
+            validate_relaunch_checkpoints(case, raw, dict(reversed(checkpoints.items())))
+            swapped = dict(case, intermediate_launch=case["post_write"], post_write=case["intermediate_launch"])
+            with self.assertRaisesRegex(ValueError, "^recovery launch differs at post-acknowledgement$"):
+                validate_relaunch_checkpoints(swapped, raw, checkpoints)
+            for field, altered in (("pid", case["intermediate_launch"]["pid"]), ("launch", unique())):
+                with self.subTest(field=field), patch.dict(checkpoints["post-write"], {field: altered}):
+                    with self.assertRaisesRegex(ValueError, "^recovery launch differs at post-write$"):
+                        validate_relaunch_checkpoints(case, raw, checkpoints)
+            with patch.dict(checkpoints["post-write"], admission_sha256="0" * 64):
+                with self.assertRaisesRegex(ValueError, "^raw admission differs at post-write$"):
+                    validate_relaunch_checkpoints(case, raw, checkpoints)
+            del checkpoints["post-write"]
+            with self.assertRaisesRegex(ValueError, "^missing ordered relaunch checkpoints$"):
+                validate_relaunch_checkpoints(case, raw, checkpoints)
+
+    def test_archive_rejects_delivered_launch_swap_in_both_summaries(self):
+        def xcresult_view(command):
+            view, bundle = command[4], Path(command[-1])
+            return (bundle / (view + ".json")).read_bytes()
+
+        with TemporaryDirectory() as directory, patch("ios_app_results.subprocess.check_output", xcresult_view):
+            root = Path(directory)
+            build = "300 actionable tasks: 300 executed"
+            (root / "build.log").write_text(
+                "Workeeper Gradle :app:ios:embedAndSignAppleFrameworkForXcode --rerun-tasks --no-build-cache "
+                "--no-configuration-cache\n> Task :app:ios:linkDebugFrameworkIosSimulatorArm64\n"
+                "> Task :app:ios:assembleDebugAppleFrameworkForXcodeIosSimulatorArm64\n"
+                "> Task :app:ios:syncComposeResourcesForIos\n" + build + "\n"
+            )
+            cases = {point: write_archive_case(root / point, self.tree, self.nonce, 100 + 4 * index)
+                     for index, point in enumerate(("Warm", *POINTS))}
+            run = dict(source_tree=self.tree, nonce=self.nonce, build=build, cases=cases)
+            write_json(root / "run.json", run)
+            validate_replacement_archive(root, self.tree)
+
+            delivered = cases["Delivered"]
+            delivered.update(intermediate_launch=delivered["post_write"], post_write=delivered["intermediate_launch"])
+            write_json(root / "Delivered/case.json", delivered)
+            write_json(root / "run.json", run)
+            with self.assertRaisesRegex(ValueError, "^recovery launch differs at post-acknowledgement$"):
+                validate_replacement_archive(root, self.tree)
 
     def test_barrier_receipt_cannot_be_reused_for_normal_launch(self):
         case = self.cases["Committed"]

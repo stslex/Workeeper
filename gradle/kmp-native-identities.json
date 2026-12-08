@@ -1287,7 +1287,10 @@
       "supersededUndoDelayedChoiceLeavesNewerUndoUsable",
       "supersededUndoResurfacedConfirmationKeepsNewerRestoreServing",
       "confirmUndoKeepsServingOneByteShortAndAppliesAtCapacity",
-      "confirmUndoRestoresExactPreImageAtCapacity"
+      "confirmUndoRestoresExactPreImageAtCapacity",
+      "confirmUndoKeepsServingAfterValidationCopyEnospc",
+      "confirmUndoRechecksCapacityAfterValidationCopy",
+      "confirmUndoKeepsServingWhenUndoSchemaValidationFails"
     ],
     "io.github.stslex.workeeper.app.ios.IosJournalOwnershipTest": [
       "invalidPopulatedEpochsSealReadsAndMutations",

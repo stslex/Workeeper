@@ -230,12 +230,27 @@ class IosRuntimeTest {
 
     @Test
     fun confirmUndoKeepsServingOneByteShortAndAppliesAtCapacity() = onMain {
-        verifyUndoCapacity(StartupImages, rejectFirst = true) { servingGraph() }
+        verifyUndoCapacity(StartupImages, UndoCapacityCase.OneByteShort) { servingGraph() }
     }
 
     @Test
     fun confirmUndoRestoresExactPreImageAtCapacity() = onMain {
-        verifyUndoCapacity(StartupImages, rejectFirst = false) { servingGraph() }
+        verifyUndoCapacity(StartupImages, UndoCapacityCase.Exact) { servingGraph() }
+    }
+
+    @Test
+    fun confirmUndoKeepsServingAfterValidationCopyEnospc() = onMain {
+        verifyUndoCapacity(StartupImages, UndoCapacityCase.CopyEnospc) { servingGraph() }
+    }
+
+    @Test
+    fun confirmUndoRechecksCapacityAfterValidationCopy() = onMain {
+        verifyUndoCapacity(StartupImages, UndoCapacityCase.CapacityDrop) { servingGraph() }
+    }
+
+    @Test
+    fun confirmUndoKeepsServingWhenUndoSchemaValidationFails() = onMain {
+        verifyUndoCapacity(StartupImages, UndoCapacityCase.CorruptUndo) { servingGraph() }
     }
 
     @Test
@@ -266,15 +281,18 @@ class IosRuntimeTest {
             val incoming = sandbox.snapshot("B incomplete")
             removeTrainingTagsWithIntactRoomIdentity(sandbox.files.assets + "/" + incoming)
 
-            val result = runtime.replace(generation, incoming, sandbox.context)
-            assertIs<IosReplacementResult.Rejected>(result, "Invalid Room schema crossed staging and reached Home")
-            assertEquals(generation, runtime.currentId())
-            assertEquals(before, assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state)
-            assertEquals(priorDigest, sandbox.files.undoDigest(prior))
-            assertEquals(displayed, dialogs.currentDialog.first())
-            runtime.withDatabase(generation) { db ->
-                assertEquals("A with late write", db.trainingDao.getById(sandbox.row)?.name)
-                assertTrue(db.trainingTagDao.getTagUuids(sandbox.row).isEmpty())
+            sandbox.verifyRejectedStaging(prior, incoming) {
+                val result = runtime.replace(generation, incoming, sandbox.context)
+                assertIs<IosReplacementResult.Rejected>(result, "Invalid Room schema crossed staging and reached Home")
+                assertEquals(generation, runtime.currentId())
+                assertEquals(before, assertIs<RestoreProtocolRead.Current>(sandbox.journal.readProtocol()).state)
+                assertEquals(priorDigest, sandbox.files.undoDigest(prior))
+                assertEquals(displayed, dialogs.currentDialog.first())
+                runtime.withDatabase(generation) { db ->
+                    assertEquals("A with late write", db.trainingDao.getById(sandbox.row)?.name)
+                    assertTrue(db.trainingTagDao.getTagUuids(sandbox.row).isEmpty())
+                }
+                result.owner
             }
         } finally {
             runtime.dispose().join()

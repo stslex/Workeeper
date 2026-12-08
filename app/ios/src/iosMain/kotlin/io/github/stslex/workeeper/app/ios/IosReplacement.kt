@@ -53,7 +53,10 @@ internal class IosReplacement(
             host.staging.verify(source, context.backupSchemaVersion)
             barrier(IosReplacementBarrier.Staged, owner)
         }
-        staged.exceptionOrNull()?.let { return IosReplacementResult.Rejected(owner, it) }
+        staged.exceptionOrNull()?.let {
+            sweepUnusedAssets()
+            return IosReplacementResult.Rejected(owner, it)
+        }
 
         val attempt = RestoreAttempt.Restore(owner, RestoreAttempt.Phase.Prepared, context, undo, source)
         var requiresRecovery = false
@@ -130,10 +133,10 @@ internal class IosReplacement(
             .getOrDefault(true)
 
     private suspend fun sweepUnusedAssets() {
-        withContext(Dispatchers.IO) {
-            runCatching { storage.journal.sweepUnusedAssets(files::removeUnused) }
-                .onFailure { Log.tag("IosReplacement").e(it, "Restore file cleanup will retry") }
-        }
+        runCatching {
+            host.staging.finish()
+            withContext(Dispatchers.IO) { storage.journal.sweepUnusedAssets(files::removeUnused) }
+        }.onFailure { Log.tag("IosReplacement").e(it, "Restore file cleanup will retry") }
     }
 
     private suspend fun acknowledgeDelivered(terminal: RestoreTerminal): Throwable? {
@@ -171,6 +174,7 @@ internal class IosReplacement(
                     graph.dialogObserver.acknowledgeReaction(dialog)
                     return
                 }
+                if (!host.staging.canClaimUndo(dialog.undoRef)) return
                 val original = checkNotNull(host.currentId())
                 val undo = RestoreAttempt.Rollback(
                     newRestoreOwner(),
@@ -178,8 +182,6 @@ internal class IosReplacement(
                     dialog.undoRef,
                     RestoreAttempt.RollbackOrigin.UserUndo,
                 )
-                host.staging.verifyUndo(undo.sourceRef)
-                if (!withContext(Dispatchers.IO) { files.hasRollbackCapacity(undo.sourceRef) }) return
                 runCatching { host.quiesceForReplacement(original) }.onFailure { failure ->
                     host.resumeAfterRejection(original, failure)
                     return

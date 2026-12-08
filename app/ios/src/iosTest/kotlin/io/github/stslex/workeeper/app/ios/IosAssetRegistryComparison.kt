@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreOwnerId
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreProtocolRead
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreSourceRef
+import io.github.stslex.workeeper.core.data.backup.api.restore.UndoRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.first
@@ -19,6 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private val ownerRegistry = stringSetPreferencesKey("restore_protocol_local_asset_owners")
 private const val INVALID_OWNER = "not-a-restore-owner"
@@ -112,6 +114,39 @@ private suspend fun IosRestoreTestSandbox.prepareRegistry(
 private suspend fun IosRestoreTestSandbox.assetImages(): Map<String, ByteString> = withContext(Dispatchers.IO) {
     val fs = FileSystem.SYSTEM
     fs.list(files.assets.toPath()).associate { path -> path.name to fs.read(path) { readByteString().sha256() } }
+}
+
+internal suspend fun IosRestoreTestSandbox.verifyRejectedStaging(
+    prior: UndoRef,
+    incoming: String,
+    reject: suspend () -> RestoreOwnerId,
+) {
+    val filesBefore = assetImages()
+    assertNotNull(filesBefore[incoming])
+    assertTrue(filesBefore.keys.none { it.startsWith("staged_restore_") })
+    val prefsBefore = store.data.first()
+    assertEquals(setOf(prior.owner.value), prefsBefore[ownerRegistry])
+    repeat(2) {
+        val rejected = reject()
+        assertEquals(filesBefore, assetImages(), "Unreclaimed files after rejecting $rejected")
+        assertEquals(prefsBefore, store.data.first())
+    }
+
+    val unregistered = RestoreSourceRef(newRestoreOwner())
+    withContext(Dispatchers.IO) { files.stage(incoming, unregistered) }
+    val withUnregistered = filesBefore + (files.staged(unregistered) to filesBefore.getValue(incoming))
+    val unsafeLock = files.assets.toPath() / "validation_${prior.owner}.db.lck"
+    withContext(Dispatchers.IO) { FileSystem.SYSTEM.createDirectory(unsafeLock) }
+    try {
+        val outstanding = reject()
+        assertTrue(outstanding.value in store.data.first()[ownerRegistry].orEmpty())
+        assertTrue(withContext(Dispatchers.IO) { FileSystem.SYSTEM.metadata(unsafeLock).isDirectory })
+    } finally {
+        withContext(Dispatchers.IO) { FileSystem.SYSTEM.delete(unsafeLock) }
+    }
+    reject()
+    assertEquals(withUnregistered, assetImages())
+    assertEquals(prefsBefore, store.data.first())
 }
 
 private suspend fun IosRestoreTestSandbox.observeCleanup(

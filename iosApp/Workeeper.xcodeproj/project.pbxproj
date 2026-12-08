@@ -279,7 +279,7 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			showEnvVarsInLog = 0;
 			shellPath = /bin/bash;
-			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\nset -- :app:ios:embedAndSignAppleFrameworkForXcode\nif [[ \"${WORKKEEPER_VERIFY_GRADLE:-NO}\" == YES ]]; then\n    set -- \"$@\" --rerun-tasks --no-build-cache --no-configuration-cache\nfi\nif [[ \"${WORKKEEPER_REPLACEMENT_FIXTURE:-NO}\" == YES ]]; then\n    [[ \"$CONFIGURATION\" == Debug && \"$PLATFORM_NAME\" == iphonesimulator ]]\n    set -- \"$@\" -Pworkeeper.iosReplacementFixture=true\nfi\nprintf 'Workeeper Gradle %s\\n' \"$*\"\nexec ./gradlew \"$@\"\n";
+			shellScript = "set -euo pipefail\ncd \"$SRCROOT/..\"\nset -- :app:ios:embedAndSignAppleFrameworkForXcode\nif [[ \"${WORKKEEPER_VERIFY_GRADLE:-NO}\" == YES ]]; then\n    set -- \"$@\" --rerun-tasks --no-build-cache --no-configuration-cache --console=plain\nfi\nif [[ \"${WORKKEEPER_REPLACEMENT_FIXTURE:-NO}\" == YES ]]; then\n    [[ \"$CONFIGURATION\" == Debug && \"$PLATFORM_NAME\" == iphonesimulator ]]\n    set -- \"$@\" -Pworkeeper.iosReplacementFixture=true\nfi\nprintf 'Workeeper Gradle %s\\n' \"$*\"\nexec ./gradlew \"$@\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

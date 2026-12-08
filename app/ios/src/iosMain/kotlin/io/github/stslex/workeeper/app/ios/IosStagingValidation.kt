@@ -6,6 +6,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_NOFOLLOW
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READWRITE
 import androidx.sqlite.execSQL
+import io.github.stslex.workeeper.core.core.logger.Log
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreOwnerId
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreSourceRef
 import io.github.stslex.workeeper.core.data.backup.api.restore.UndoRef
@@ -20,7 +21,7 @@ internal class IosStagingValidation(
     private val deadline: Long,
     private val files: IosRestoreFiles,
 ) {
-    private class Probe(val owner: RestoreOwnerId, val room: IosRoomOwner)
+    private class Probe(val owner: RestoreOwnerId, var room: IosRoomOwner? = null)
     private var probe: Probe? = null
 
     suspend fun verify(source: RestoreSourceRef, schema: Int) = verifyCopy(source.owner) {
@@ -31,19 +32,31 @@ internal class IosStagingValidation(
         files.validationCopy(undo.owner, files.undo(undo))
     }
 
+    suspend fun canClaimUndo(undo: UndoRef): Boolean = runCatching {
+        if (!hasRollbackCapacity(undo)) return@runCatching false
+        verifyUndo(undo)
+        hasRollbackCapacity(undo)
+    }.onFailure { Log.tag("IosReplacement").e(it, "Undo preflight failed before rollback claim") }.getOrDefault(false)
+
+    private suspend fun hasRollbackCapacity(undo: UndoRef) = withContext(Dispatchers.IO) {
+        files.hasRollbackCapacity(undo)
+    }
+
     suspend fun verifyLive(owner: RestoreOwnerId) = verifyCopy(owner) { files.liveValidationCopy(owner) }
 
     private suspend fun verifyCopy(owner: RestoreOwnerId, copy: () -> String) {
         finish()
-        val path = withContext(Dispatchers.IO) {
-            files.removeValidation(owner)
-            copy()
-        }
-        val room = IosRoomOwner(process, deadline, queryRoom = { db ->
-            db.useReaderConnection { it.usePrepared("SELECT 1") { row -> check(row.step()) } }
-        }) { buildIosDatabaseAt(path, allowCreate = false) }
-        probe = Probe(owner, room)
+        val owned = Probe(owner)
+        probe = owned
         try {
+            val path = withContext(Dispatchers.IO) {
+                files.removeValidation(owner)
+                copy()
+            }
+            val room = IosRoomOwner(process, deadline, queryRoom = { db ->
+                db.useReaderConnection { it.usePrepared("SELECT 1") { row -> check(row.step()) } }
+            }) { buildIosDatabaseAt(path, allowCreate = false) }
+            owned.room = room
             room.verified(allowCreate = false)
             room.close()
             // A matching identity skips Room's generated schema check. Force it only on the private copy.
@@ -60,7 +73,7 @@ internal class IosStagingValidation(
 
     suspend fun finish() {
         val owned = probe ?: return
-        owned.room.close()
+        owned.room?.close()
         withContext(Dispatchers.IO) { files.removeValidation(owned.owner) }
         probe = null
     }

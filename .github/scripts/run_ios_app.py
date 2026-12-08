@@ -21,7 +21,7 @@ from kmp_native_model import load_model
 
 BUNDLE = "io.github.stslex.workeeper.dev"
 PROJECT = "iosApp/Workeeper.xcodeproj"
-FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache"]
+FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache", "--console=plain"]
 APP = ROOT / "installed"
 SCENE = Path("iosApp/Workeeper/AppDelegate.swift")
 DATABASE = next(Path("core/data/database/src/iosMain").rglob("AppDatabaseFactory.ios.kt"))
@@ -207,7 +207,8 @@ def exercise_replacements(runtime, build_root, evidence, tree, own_device):
     derived = build_root / "replacement"
     with own_device("replacement-build", runtime) as device_id:
         xcode = ["xcodebuild", "-project", PROJECT, "-scheme", "Workeeper", "-configuration", "Debug",
-                 "-destination", "id=" + device_id, "-derivedDataPath", str(derived), "-parallel-testing-enabled", "NO",
+                 "-destination", f"platform=iOS Simulator,id={device_id}", "-derivedDataPath", str(derived),
+                 "-parallel-testing-enabled", "NO",
                  "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WORKKEEPER_REPLACEMENT_FIXTURE",
                  "WORKKEEPER_REPLACEMENT_FIXTURE=YES", "WORKKEEPER_VERIFY_GRADLE=YES", "build-for-testing"]
         run(xcode, evidence / "build.log")

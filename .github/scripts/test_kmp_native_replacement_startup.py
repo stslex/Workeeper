@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import StringIO
 import json
 import plistlib
@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import ios_replacement_crashes as runner
+import run_ios_app
 
 
 class ReplacementStartupTest(unittest.TestCase):
@@ -48,7 +49,7 @@ class ReplacementStartupTest(unittest.TestCase):
         with redirect_stdout(self.output), patch.object(runner, "time", clock), \
                 patch.object(runner.subprocess, "run", side_effect=lookup), \
                 patch.object(runner, "deployment", side_effect=LookupError("measuring installed baseline")):
-            runner.coordinate(self.proc, self.root, self.device, "run-nonce", self.token, "source", "Warm", self.root)
+            runner.coordinate(self.proc, self.root, self.device, "run-nonce", self.token, "source", "Warm", self.root, 0)
 
     def container_messages(self):
         return [line for line in self.output.getvalue().splitlines() if "XCTRunner data container" in line]
@@ -101,6 +102,23 @@ class ReplacementStartupTest(unittest.TestCase):
             self.coordinate()
         self.assertAlmostEqual(self.elapsed, 360, delta=0.3)
 
+    def test_destination_lookup_uses_the_same_360_second_startup_budget(self):
+        self.elapsed = 355
+        with self.assertRaisesRegex(RuntimeError, "^XCTest runner startup$"):
+            self.coordinate()
+        self.assertAlmostEqual(self.elapsed, 360, delta=0.3)
+
+    def test_fixture_build_selects_the_assigned_ios_simulator(self):
+        device = Mock(return_value=nullcontext(self.device))
+        with patch.object(run_ios_app, "run", side_effect=InterruptedError("fixture build")) as build, \
+                self.assertRaisesRegex(InterruptedError, "fixture build"):
+            run_ios_app.exercise_replacements("runtime", self.root, self.root / "evidence", "tree", device)
+        device.assert_called_once_with("replacement-build", "runtime")
+        args = build.call_args.args[0]
+        self.assertEqual(args[0], "xcodebuild")
+        self.assertEqual(args[-1], "build-for-testing")
+        self.assertEqual(args[args.index("-destination") + 1], f"platform=iOS Simulator,id={self.device}")
+
     def test_startup_marker_with_wrong_token_is_rejected(self):
         (self.handshake / "runner-started.ready").write_text(self.token + "\n")
         with self.assertRaisesRegex(ValueError, "^wrong test runner checkpoint$"):
@@ -120,10 +138,15 @@ class ReplacementStartupTest(unittest.TestCase):
             return self.proc.returncode
 
         self.proc.wait.side_effect = finish
-        with patch.object(runner.subprocess, "Popen", return_value=self.proc), \
+        with patch.object(runner, "wait_for_destination"), \
+                patch.object(runner.subprocess, "Popen", return_value=self.proc) as xcodebuild, \
                 patch.object(runner, "coordinate", side_effect=RuntimeError("fixture deployment readiness")), \
                 self.assertRaisesRegex(RuntimeError, "^fixture deployment readiness$"):
             runner.trial(self.device, self.root, plan, self.root, "nonce", "tree", "Warm", Mock())
+        args = xcodebuild.call_args.args[0]
+        self.assertEqual(args[0], "xcodebuild")
+        self.assertEqual(args[-1], "test-without-building")
+        self.assertEqual(args[args.index("-destination") + 1], f"platform=iOS Simulator,id={self.device}")
         self.assertEqual([call.args[0] for call in self.proc.send_signal.call_args_list],
                          [signal.SIGINT, signal.SIGKILL])
         self.assertIn("timed out", (self.root / "test.log").read_text())

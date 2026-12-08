@@ -1,12 +1,19 @@
 """Validate independent process and dataset observations from the installed fixture."""
+import json
 from pathlib import Path
 import re
 import uuid
 
 from ios_app_results import require
+from kmp_native_evidence import digest
 
 POINTS = {"Prepared": ("Prepared", "A", "A"), "Renamed": ("Prepared", "B", "A"),
           "Committed": ("Committed", "B", "B"), "Delivered": ("Finalized", "B", "B")}
+RELAUNCH_CHECKPOINTS = {
+    "deployed": "relaunch",
+    "post-acknowledgement": "intermediate_launch",
+    "post-write": "post_write",
+}
 
 
 def check_ids(values, label):
@@ -123,8 +130,23 @@ def validate_recovery_observations(case, events):
                 "finalization differs from raw delivery")
 
 
+def validate_relaunch_checkpoints(case, raw, relaunches):
+    require(isinstance(relaunches, dict) and relaunches.keys() == RELAUNCH_CHECKPOINTS.keys(),
+            "missing ordered relaunch checkpoints")
+    for stage, role in RELAUNCH_CHECKPOINTS.items():
+        event, observed = case[role], relaunches[stage]
+        require(event["launch"] == observed["launch"] and event["pid"] == observed["pid"],
+                f"recovery launch differs at {stage}")
+        check_ids([event["launch"]], "recovery launch")
+        path = raw / (event["launch"] + "-Admitted.json")
+        require(path.is_file() and not path.is_symlink() and digest(path) == observed["admission_sha256"],
+                f"raw admission differs at {stage}")
+        admission = json.loads(path.read_bytes())
+        require(admission["barrier"] == "Admitted" and admission["pid"] == observed["pid"] and
+                admission["launch"] == observed["launch"], f"raw admission differs at {stage}")
+
+
 def validate_replacement_archive(root, source):
-    import json
     from ios_app_results import replay_bundle, validate, validate_embed
     from ios_replacement_crashes import TEST, WARM_TEST, BUNDLE
 
@@ -195,3 +217,4 @@ def validate_replacement_archive(root, source):
             validate_warm_observations(case, events)
         else:
             validate_recovery_observations(case, events)
+            validate_relaunch_checkpoints(case, raw, deployment.get("relaunches"))

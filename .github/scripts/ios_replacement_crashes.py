@@ -12,11 +12,13 @@ import uuid
 import shutil
 
 from ios_app_results import require, validate
+from ios_replacement_destination import wait_for_destination
 from kmp_native_evidence import digest
 
 TEST = "WorkeeperUITests/ReplacementRowsTests/testNormalLaunchRecoversExactTrainingAndExercise"
 WARM_TEST = "WorkeeperUITests/ReplacementRowsTests/testWarmSwapShowsOnlyIncomingRows"
 BUNDLE = "io.github.stslex.workeeper.dev"
+STARTUP_SECONDS = 360
 
 
 def sim(*parts):
@@ -95,8 +97,8 @@ def inspect_barrier(point, before, data, nonce):
     return live
 
 
-def coordinate(proc, folder, udid, nonce, token, source, point, built_executable):
-    from ios_replacement_results import require_same_deployment
+def coordinate(proc, folder, udid, nonce, token, source, point, built_executable, started):
+    from ios_replacement_results import RELAUNCH_CHECKPOINTS, require_same_deployment
 
     def wait(probe, timeout, reason):
         def checked():
@@ -137,8 +139,7 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
         print(f"{point} accepted XCTRunner data container {data.name} on {udid}", flush=True)
         return directory
 
-    started = time.monotonic()
-    handshake = wait(runner_started, 360, "XCTest runner startup")
+    handshake = wait(runner_started, started + STARTUP_SECONDS - time.monotonic(), "XCTest runner startup")
     test_entry = time.monotonic()
     print(f"{point} XCTest started after {test_entry - started:.1f}s", flush=True)
     wait(lambda: checkpoint_ready(handshake, "deployed"), 180, "fixture deployment readiness")
@@ -155,12 +156,15 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
     (folder / "install-before.log").write_text("\n".join(tx) + "\n")
     identity = {"udid": udid, "bundle": BUNDLE, "nonce": nonce, "case_nonce": token, "source_tree": source}
     observations = {}
+    relaunches = {}
+    admissions = []
 
     def observe(stage):
         actual = deployment(udid)
         observations[stage] = actual
-        (folder / "deployment.json").write_text(json.dumps({**identity, "point": point, "baseline": baseline,
-                                                          "observations": observations}, indent=2))
+        (folder / "deployment.json").write_text(json.dumps({
+            **identity, "point": point, "baseline": baseline, "observations": observations, "relaunches": relaunches,
+        }, indent=2))
         require_same_deployment(baseline, actual)
 
     def validate_event(event):
@@ -201,8 +205,8 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
         observe("exit")
         (folder / "kill.json").write_text(json.dumps({"signal": 9, "pid": pid, "launch": initial["launch"],
                                                      "executable": executable, "remaining_pids": []}, indent=2))
-        for index, stage in enumerate(("deployed", "post-acknowledgement", "post-write"), 1):
-            wait(lambda: (handshake / (stage + ".ready")).is_file(), 140, stage)
+        for index, stage in enumerate(RELAUNCH_CHECKPOINTS, 1):
+            wait(lambda: checkpoint_ready(handshake, stage), 140, stage)
             require(not running(udid), "ordinary relaunch requires the prior process to exit")
             label, new_pid = sim("launch", udid, BUNDLE).rsplit(": ", 1)
             require(label == BUNDLE and new_pid.isdigit() and int(new_pid) != pid, "unexpected ordinary launch")
@@ -210,13 +214,15 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
                 for path in receipts.glob("*-Admitted.json"):
                     event = validate_event(read_event(path))
                     if event["pid"] == int(new_pid):
-                        return event
+                        return path, event
                 errors = [read_event(path) for path in receipts.glob("*-Error.json")]
                 require(not errors, f"fixture admission failed: {errors}")
                 return None
-            event = wait(admitted, 60, "ordinary admission")
-            observe("relaunch-" + str(index))
+            path, event = wait(admitted, 60, "ordinary admission")
             require(running(udid) == [event["pid"]], "admitted process already exited")
+            admissions.append(event)
+            relaunches[stage] = {"pid": int(new_pid), "launch": event["launch"], "admission_sha256": digest(path)}
+            observe("relaunch-" + str(index))
             release_test(stage)
     returncode = proc.wait(timeout=180)
     require(returncode == 0, f"installed XCTest exited {returncode}")
@@ -224,7 +230,7 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
     after = journal_transactions(udid)
     (folder / "install-after.log").write_text("\n".join(after) + "\n")
     require(tx == after, "target installation transaction during measured case")
-    return data, before, live
+    return data, before, live, admissions
 
 
 def trial(udid, binary, runfile, directory, nonce, source, point, views):
@@ -246,7 +252,8 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     with specific.open("xb") as stream:
         plistlib.dump(plan, stream)
     result = directory / "Recovery.xcresult"
-    args = ["xcodebuild", "-xctestrun", str(specific), "-destination", "id=" + udid,
+    args = ["xcodebuild", "-xctestrun", str(specific), "-destination", f"platform=iOS Simulator,id={udid}",
+            "-destination-timeout", str(STARTUP_SECONDS),
             "-parallel-testing-enabled", "NO", "-only-testing:" + identity, "-resultBundlePath", str(result.absolute())]
     if point != "Warm":
         # These cases deliberately SIGKILL the app while XCTest is running.
@@ -255,11 +262,15 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     info = plistlib.loads((binary / "Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == BUNDLE, "wrong build product")
     (directory / "command.json").write_text(json.dumps(args))
+    shutil.copyfile(specific, directory / "case.xctestrun")
+    started = time.monotonic()
+    wait_for_destination(udid, specific, directory, started + STARTUP_SECONDS)
     with (directory / "test.log").open("x") as log:
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
         try:
-            data, before, live = coordinate(proc, directory, udid, nonce, token, source, point,
-                                            binary / info["CFBundleExecutable"])
+            data, before, live, admissions = coordinate(
+                proc, directory, udid, nonce, token, source, point, binary / info["CFBundleExecutable"], started,
+            )
         finally:
             for sig, timeout in ((signal.SIGINT, 60), (signal.SIGKILL, 10)):
                 if proc.poll() is not None:
@@ -290,12 +301,12 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
         return {"barrier": before, "timeout": timeout, "successor": successor, "live_rows": live}
     deliveries = [read_event(q) for q in receipts.glob("*-Delivered.json")]
     first, = deliveries
-    admissions = sorted((q for q in receipts.glob("*-Admitted.json")), key=lambda q: q.stat().st_mtime_ns)
-    require(len(admissions) == 3, "XCTest did not prove three normal admissions")
-    normal = [read_event(q) for q in admissions]
-    require(first["launch"] == normal[0]["launch"] and first["pid"] == normal[0]["pid"],
+    require(len(admissions) == len(list(receipts.glob("*-Admitted.json"))) == 3,
+            "XCTest did not prove three normal admissions")
+    recovered, intermediate, post_write = admissions
+    require(first["launch"] == recovered["launch"] and first["pid"] == recovered["pid"],
             "delivery and admission belong to different launches")
-    require(first["prior_undo"] == normal[0]["prior_undo"] == normal[-1]["prior_undo"],
+    require(first["prior_undo"] == recovered["prior_undo"] == post_write["prior_undo"],
             "active pointer changed across normal relaunch")
     if expected_data == "A":
         require(first["owner"] not in {before["owner"], before["prior_undo"]}, "compensation reused restore owner")
@@ -305,8 +316,8 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     active_labels = ["P"] if expected_data == "A" else ["A", "Late A"]
     undo = support / "WorkeeperInstallation" / ("undo_" + first["prior_undo"] + ".db")
     require(row_sets(undo, nonce) == expected(active_labels, nonce), "active undo contains a different dataset")
-    return {"barrier": before, "relaunch": first, "post_write": normal[-1],
-            "intermediate_launch": normal[1], "signal": 9, "exit_observed": True, "live_rows_before_kill": live,
+    return {"barrier": before, "relaunch": first, "post_write": post_write,
+            "intermediate_launch": intermediate, "signal": 9, "exit_observed": True, "live_rows_before_kill": live,
             "observed_pre_kill": "A" if point == "Prepared" else "B", "observed_recovery": expected_data,
             "active_undo": first["prior_undo"], "terminal": first["phase"], "terminal_owner": first["owner"],
             "late_write_present": expected_data == "A", "post_write_survived": True}
