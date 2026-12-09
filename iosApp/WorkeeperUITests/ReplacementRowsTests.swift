@@ -43,13 +43,37 @@ final class ReplacementRowsTests: WorkeeperUITestCase {
         try checkpoint(stage)
     }
 
+    private func acknowledgeTerminal(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let terminal = ready(app.staticTexts[title], "Missing " + title, file: file, line: line)
+        let window = app.windows.containing(.staticText, identifier: title).element
+        let ok = window.buttons["OK"]
+        for attempt in 0..<2 {
+            guard ok.wait(for: \.isHittable, toEqual: true, timeout: 15) else { break }
+            let frame = ok.frame
+            let previous = window.value as? String
+            ok.tap()
+            if terminal.waitForNonExistence(timeout: 15) { return }
+
+            // A delivered tap that leaves the dialog up must fail on the first attempt.
+            guard attempt == 0, window.exists, let receipt = window.value as? String, receipt != previous else { break }
+            let fields = receipt.split(separator: " ")
+            guard fields.count == 4, fields[0] == "cancelled", let x = Double(fields[2]), let y = Double(fields[3]),
+                  frame.contains(CGPoint(x: x, y: y)) else { break }
+            XCTContext.runActivity(named: "Retry OK after UIKit cancelled the touch: " + receipt) { _ in }
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Restore terminal after acknowledgement"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTFail(title + " did not dismiss after OK\n" + app.debugDescription, file: file, line: line)
+    }
+
     func testWarmSwapShowsOnlyIncomingRows() throws {
         let nonce = try XCTUnwrap(ProcessInfo.processInfo.environment["PHASE_NINE_NONCE"])
         try launchFixture()
         XCTAssertTrue(app.windows["PhaseNineServing-" + nonce].waitForExistence(timeout: 90),
                       "Fixture did not complete its warm transaction")
-        ready(app.staticTexts["Restore complete"], "Warm verified restore did not publish its terminal")
-        ready(app.buttons["OK"].firstMatch, "Missing warm restore acknowledgement").tap()
+        acknowledgeTerminal("Restore complete")
         ready(element("HomeGraph"), "Warm replacement did not admit Home")
         tap("BottomAppBarItem_TRAININGS")
         ready(rows("B training " + nonce).firstMatch, "Warm generation did not show the incoming training")
@@ -68,8 +92,7 @@ final class ReplacementRowsTests: WorkeeperUITestCase {
         let terminal = expected == "A" ? "Restore failed" : "Restore complete"
         XCTAssertTrue(["A", "B"].contains(expected))
         try launchFixture()
-        ready(app.staticTexts[terminal], "Wrong recovery terminal")
-        ready(app.buttons["OK"].firstMatch, "Exact recovery terminal missing acknowledgement").tap()
+        acknowledgeTerminal(terminal)
         ready(element("HomeGraph"), "Recovered installation did not admit Home")
         tap("BottomAppBarItem_TRAININGS")
         ready(element("AllTrainingsFab"), "Recovered Trainings did not open")

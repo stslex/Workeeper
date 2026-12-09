@@ -3,6 +3,17 @@
 import UIKit
 import WorkeeperKit
 
+final class ReplacementFixtureWindow: UIWindow {
+    override func sendEvent(_ event: UIEvent) {
+        super.sendEvent(event)
+        guard event.type == .touches,
+              let touch = event.touches(for: self)?.first(where: { $0.phase == .cancelled && $0.type == .direct })
+        else { return }
+        let point = convert(touch.location(in: self), to: screen.coordinateSpace)
+        accessibilityValue = "cancelled \(touch.timestamp) \(point.x) \(point.y)"
+    }
+}
+
 final class ReplacementFixtureInstallation {
     private let bundle = Bundle.main.bundleIdentifier!
     private let data = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
@@ -79,7 +90,7 @@ final class ReplacementFixtureInstallation {
     private func record(barrier: String, owner: String, prior: String, phase: String) {
         if barrier == "Serving" {
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-            scene?.keyWindow?.accessibilityIdentifier = "PhaseNineServing-" + nonce
+            (scene?.delegate as? SceneDelegate)?.window?.accessibilityIdentifier = "PhaseNineServing-" + nonce
         }
         let receipt = UUID().uuidString.lowercased()
         let record: [String: Any] = [
