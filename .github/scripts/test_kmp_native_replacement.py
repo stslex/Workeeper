@@ -1,14 +1,19 @@
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 
 from ios_replacement_crashes import BUNDLE, TEST, WARM_TEST, expected
-from ios_replacement_mutations import CONTROLS, validate_mutations
+from ios_replacement_mutations import CONTROLS, run_mutations, validate_mutations
 from ios_replacement_results import (
     POINTS, validate_barrier_sample, validate_crash_cases, validate_launches, validate_recovery_observations,
     validate_relaunch_checkpoints, validate_replacement_archive, validate_warm_observations,
@@ -316,26 +321,217 @@ class CrashEvidenceTest(unittest.TestCase):
 
 
 class MutationArchiveTest(unittest.TestCase):
-    def test_reads_mutation_bytes_from_the_requested_tree_outside_the_checkout(self):
+    labels = ("admission", "prepared", "substitute", "committed")
+    task = ":app:ios:iosSimulatorArm64Test"
+    flags = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache", "--console=plain"]
+
+    def setUp(self):
         checkout = Path(__file__).resolve().parents[2]
-        source, identity, assertion, find, replace = CONTROLS["admission"]
-        tree = subprocess.check_output(
-            ["git", "rev-parse", f"HEAD:{source.parent.as_posix()}"], cwd=checkout, text=True,
-        ).strip()
-        original = subprocess.check_output(["git", "show", f"HEAD:{source.as_posix()}"], cwd=checkout)
-        digest = hashlib.sha256(original).hexdigest()
-        info = {"tree": tree, "path": source.name, "before": digest, "restored": digest,
-                "mutated": hashlib.sha256(original.replace(find.encode(), replace.encode())).hexdigest()}
-        control = (Path(source.name), identity, assertion, find, replace)
-        with TemporaryDirectory() as directory, chdir(directory), patch.dict(CONTROLS, {"admission": control}, clear=True):
-            folder = Path("archive/admission")
-            folder.mkdir(parents=True)
-            receipt = folder / "source.json"
-            receipt.write_text(json.dumps(info))
-            with patch("ios_replacement_mutations.report") as reports:
-                validate_mutations(folder.parent, tree)
-                self.assertEqual(reports.call_count, 3)
-                info["restored"] = hashlib.sha256(original + b"changed").hexdigest()
-                receipt.write_text(json.dumps(info))
-                with self.assertRaisesRegex(ValueError, "incorrect mutant or restoration"):
-                    validate_mutations(folder.parent, tree)
+        self.tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=checkout, text=True).strip()
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.work = Path(scratch.name) / "checkout"
+        self.archive = Path(scratch.name) / "archive"
+        harness = Path("documentation/mockups/mutation_harness.py")
+        (self.work / harness.parent).mkdir(parents=True)
+        shutil.copyfile(checkout / harness, self.work / harness)
+        (self.work / "settings.gradle.kts").symlink_to(checkout / "settings.gradle.kts")
+        self.sources = {}
+        for source in {control[0] for control in CONTROLS.values()}:
+            original = subprocess.check_output(["git", "show", f"{self.tree}:{source}"], cwd=checkout)
+            (self.work / source.parent).mkdir(parents=True, exist_ok=True)
+            (self.work / source).write_bytes(original)
+            self.sources[source] = original
+
+    def produce(self, stale=False):
+        schedule = [self.labels, *((label,) for label in self.labels), self.labels]
+        real_run = subprocess.run
+        invocations = []
+
+        def run(args, **kwargs):
+            if args[0] != "./gradlew":
+                return real_run(args, **kwargs)
+            if args[1:] == ["--stop"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            labels = schedule[len(invocations)]
+            negative = len(labels) == 1
+            filters = [arg for label in labels for arg in ("--tests", "*" + CONTROLS[label][1])]
+            self.assertEqual(args, ["./gradlew", self.task, *filters, *self.flags])
+            invocations.append(labels)
+            sources = self.sources.copy()
+            if negative:
+                source, _, _, old, new = CONTROLS[labels[0]]
+                sources[source] = sources[source].replace(old.encode(), new.encode())
+            for source, expected_bytes in sources.items():
+                self.assertEqual((self.work / source).read_bytes(), expected_bytes)
+
+            results = self.work / "app/ios/build/test-results/iosSimulatorArm64Test"
+            results.mkdir(parents=True, exist_ok=True)
+            suites = {}
+            status = " FAILED" if negative else ""
+            output = f"> Task {self.task}{status}\n"
+            for label in labels:
+                _, method, assertion, _, _ = CONTROLS[label]
+                klass = "IosRuntimeTest" if label == "admission" else "IosReplacementPreflightTest"
+                suite = "iosSimulatorArm64Test.io.github.stslex.workeeper.app.ios." + klass
+                xml = suites.setdefault(suite, ET.Element("testsuite", name=suite, skipped="0", errors="0"))
+                test = ET.SubElement(xml, "testcase", classname=suite, name=method + "[iosSimulatorArm64]")
+                if negative:
+                    ET.SubElement(test, "failure", message="kotlin.AssertionError: " + assertion)
+                    output += method + "[iosSimulatorArm64] FAILED\n"
+            for suite, xml in suites.items():
+                xml.set("tests", str(len(xml)))
+                xml.set("failures", str(int(negative)))
+                path = results / f"TEST-{suite}.xml"
+                ET.ElementTree(xml).write(path)
+                mtime = 1 if stale and suite.endswith(".IosRuntimeTest") else time.time_ns()
+                os.utime(path, ns=(mtime, mtime))
+            output += "354 actionable tasks: 354 executed\n"
+            if "stdout" in kwargs and hasattr(kwargs["stdout"], "write"):
+                kwargs["stdout"].write(output)
+            return subprocess.CompletedProcess(args, int(negative), output, "")
+
+        # The real harness edits only the source copies under its temporary checkout.
+        with chdir(self.work), patch.dict(os.environ, GITHUB_ACTIONS="true"), \
+                patch("subprocess.run", side_effect=run):
+            run_mutations(self.archive, self.tree)
+        self.assertEqual(invocations, schedule)
+
+    def verify(self):
+        with chdir(self.archive.parent):
+            validate_mutations(self.archive, self.tree)
+
+    def test_six_runs_replay_after_extraction_outside_the_checkout(self):
+        self.produce()
+        self.assertEqual(
+            {p.parent.relative_to(self.archive).as_posix() for p in self.archive.rglob("gradle.log")},
+            {"green", "restored", *(label + "/red" for label in self.labels)},
+        )
+        self.assertEqual([len(list((self.archive / stage).glob("TEST-*.xml"))) for stage in ("green", "restored")],
+                         [2, 2])
+        extracted = self.archive.with_name("extracted")
+        bundle = self.archive.with_suffix(".zip")
+        mtimes = {}
+        with zipfile.ZipFile(bundle, "w") as archive:
+            for path in self.archive.rglob("*"):
+                if path.is_file():
+                    member = path.relative_to(self.archive)
+                    mtimes[member] = path.stat().st_mtime_ns
+                    archive.write(path, member)
+        with zipfile.ZipFile(bundle) as archive:
+            archive.extractall(extracted)
+        # The Native archive reader reapplies each member's recorded nanosecond mtime.
+        for member, mtime in mtimes.items():
+            os.utime(extracted / member, ns=(mtime, mtime))
+        self.archive = extracted
+        self.verify()
+        shutil.copytree(extracted / "green", extracted / "admission/green")
+        with self.assertRaisesRegex(ValueError, "control layout"):
+            self.verify()
+
+    def test_collector_rejects_stale_xml_for_a_required_class(self):
+        with self.assertRaises(ValueError):
+            self.produce(stale=True)
+
+    def test_archive_rejects_xml_from_the_start_of_an_earlier_run(self):
+        self.produce()
+        stage = self.archive / "restored"
+        xml = next(stage.glob("TEST-*.xml"))
+        times = json.loads((stage / "times.json").read_text())
+        times["xml_mtime_ns"][xml.name] = times["started_ns"]
+        os.utime(xml, ns=(times["started_ns"], times["started_ns"]))
+        write_json(stage / "times.json", times)
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_batch_requires_each_identity_and_all_successful_testcases(self):
+        self.produce()
+        for stage in ("green", "restored"):
+            xml = next((self.archive / stage).glob("TEST-*IosReplacementPreflightTest.xml"))
+            original, mtime = xml.read_bytes(), xml.stat().st_mtime_ns
+            for change in ("missing", "duplicate", "failure", "skipped", "error"):
+                with self.subTest(stage=stage, change=change):
+                    suite = ET.fromstring(original)
+                    test = suite.findall("testcase")[-1]
+                    if change == "missing":
+                        suite.remove(test)
+                        suite.set("tests", "2")
+                    elif change == "duplicate":
+                        test.set("name", suite.find("testcase").get("name"))
+                    else:
+                        ET.SubElement(test, change)
+                        suite.set({"skipped": "skipped", "failure": "failures", "error": "errors"}[change], "1")
+                    ET.ElementTree(suite).write(xml)
+                    os.utime(xml, ns=(mtime, mtime))
+                    with self.assertRaises(ValueError):
+                        self.verify()
+            xml.write_bytes(original)
+            os.utime(xml, ns=(mtime, mtime))
+
+    def test_archive_binds_mutants_and_restorations_to_git(self):
+        self.produce()
+        for filename, key, wrong in (("substitute/source.json", "mutated", "0" * 64),
+                                     ("admission/source.json", "restored", "0" * 64),
+                                     ("committed/source.json", "restored_mode", 0o777),
+                                     ("restored/sources.json", str(CONTROLS["prepared"][0]), "0" * 64)):
+            with self.subTest(filename=filename, key=key):
+                path = self.archive / filename
+                original = json.loads(path.read_text())
+                write_json(path, {**original, key: wrong})
+                with self.assertRaises(ValueError):
+                    self.verify()
+                write_json(path, original)
+
+    def test_red_requires_the_named_assertion_and_harness_verdict(self):
+        self.produce()
+        red = self.archive / "prepared/red"
+        xml = next(red.glob("TEST-*.xml"))
+        original, mtime = xml.read_bytes(), xml.stat().st_mtime_ns
+        suite = ET.fromstring(original)
+        suite.find("testcase/failure").set("message", "unrelated test failure")
+        ET.ElementTree(suite).write(xml)
+        os.utime(xml, ns=(mtime, mtime))
+        with self.assertRaisesRegex(ValueError, "wrong Apple mutation assertion"):
+            self.verify()
+        xml.write_bytes(original)
+        os.utime(xml, ns=(mtime, mtime))
+        (red / "harness.log").write_text("=== prepared -> RED (no named test — check)\n")
+        with self.assertRaisesRegex(ValueError, "mutation harness"):
+            self.verify()
+
+    def test_positive_and_negative_runs_require_forced_gradle_execution(self):
+        self.produce()
+        for stage in ("green", "substitute/red", "restored"):
+            for name in ("gradle.log", "args.json"):
+                with self.subTest(stage=stage, name=name):
+                    path = self.archive / stage / name
+                    original = path.read_text()
+                    if name == "gradle.log":
+                        path.write_text(original.replace("354 executed", "353 executed, 1 from cache"))
+                    else:
+                        write_json(path, [arg for arg in json.loads(original) if arg != "--no-build-cache"])
+                    with self.assertRaises(ValueError):
+                        self.verify()
+                    path.write_text(original)
+
+    def test_selected_task_must_finish_with_the_expected_verdict(self):
+        self.produce()
+        task = f"> Task {self.task}"
+        for stage in ("green", "restored"):
+            path = self.archive / stage / "gradle.log"
+            original = path.read_text()
+            for status in ("FAILED", "SKIPPED", "FROM-CACHE", "UP-TO-DATE"):
+                for progress in ("", task + "\n"):
+                    with self.subTest(stage=stage, status=status, progress=bool(progress)):
+                        path.write_text(original.replace(task + "\n", progress + task + " " + status + "\n"))
+                        with self.assertRaises(ValueError):
+                            self.verify()
+            path.write_text(original)
+
+        red = self.archive / "admission/red/gradle.log"
+        failed = red.read_text()
+        red.write_text(failed.replace(task + " FAILED", task))
+        with self.assertRaises(ValueError):
+            self.verify()
+        red.write_text(failed.replace(task + " FAILED", task + "\n" + task + " FAILED"))
+        self.verify()

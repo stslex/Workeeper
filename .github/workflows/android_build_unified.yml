@@ -744,7 +744,7 @@ jobs:
     name: KMP iOS installed app
     needs: native-source
     runs-on: macos-26
-    timeout-minutes: 240
+    timeout-minutes: 330
     env:
       NATIVE_SOURCE_SHA: ${{ needs.native-source.outputs.sha }}
       NATIVE_SOURCE_TREE: ${{ needs.native-source.outputs.tree }}
