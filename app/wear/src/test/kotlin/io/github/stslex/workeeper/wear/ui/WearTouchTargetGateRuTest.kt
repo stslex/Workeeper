@@ -2,7 +2,6 @@
 package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -19,7 +18,7 @@ internal class WearTouchTargetGateRuTest {
 
     @Test
     @DisplayName("Russian targets have visible 48dp bounds and do not overlap at either screen or font extreme")
-    fun everyClickTargetIsVisiblyReachable() = runComposeUiTest {
+    fun everyClickTargetIsVisiblyReachable() = runWearComposeUiTest {
         assertVisibleTouchTargets()
     }
 }

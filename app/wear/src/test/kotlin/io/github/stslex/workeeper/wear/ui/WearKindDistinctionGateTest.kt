@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.R
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -33,7 +32,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  *
  * Red when two kinds are pointed at the same string resource.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -43,7 +42,7 @@ internal class WearKindDistinctionGateTest {
 
     @Test
     @DisplayName("all eleven kinds render pairwise-distinct statuses, on both screen extremes")
-    fun everyKindCarriesItsOwnNonEmptyStatusString() = runComposeUiTest {
+    fun everyKindCarriesItsOwnNonEmptyStatusString() = runWearComposeUiTest {
         val fixtures = SyntheticSurfaceFixtures.allKinds()
         var screen by mutableStateOf(WearScreen.SMALL_ROUND)
         var model by mutableStateOf(fixtures.first())

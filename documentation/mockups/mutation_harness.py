@@ -182,7 +182,7 @@ def _reused_outputs(out: str, task: str) -> str | None:
 # --- one case -----------------------------------------------------------------------------------
 
 
-def case(name: str, rel: str, old: str, new: str, task: str) -> str:
+def case(name: str, rel: str, old: str, new: str, task: str, record=None) -> str:
     """Mutate one anchor, run one Gradle task, restore, and print a verdict. Returns the verdict."""
     p = ROOT / rel
     before = p.read_text(encoding="utf-8")
@@ -204,6 +204,8 @@ def case(name: str, rel: str, old: str, new: str, task: str) -> str:
             capture_output=True,
             text=True,
         )
+        if record is not None:
+            record(r)
         out = r.stdout + r.stderr
     finally:
         p.write_text(before, encoding="utf-8")

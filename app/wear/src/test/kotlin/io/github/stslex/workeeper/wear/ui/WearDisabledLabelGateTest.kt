@@ -9,7 +9,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.R
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
@@ -27,7 +26,7 @@ internal class WearDisabledLabelGateTest {
 
     @Test
     @DisplayName("every blocked completion exposes its specific reason and disabled action semantics")
-    fun disabledCompletionAlwaysCarriesItsSpecificReason() = runComposeUiTest {
+    fun disabledCompletionAlwaysCarriesItsSpecificReason() = runWearComposeUiTest {
         val disabledStates = listOf(
             SyntheticSurfaceFixtures.REFRESH_REQUIRED,
             SyntheticSurfaceFixtures.DISCONNECTED,

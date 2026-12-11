@@ -15,5 +15,6 @@ fun App(onOpenRecovery: () -> Unit) {
         generationsHolder = application as AppUiGenerationsHolder,
         resolveDeps = { (application as AppRootDepsHolder).appRootDeps() },
         onOpenRecovery = onOpenRecovery,
+        backupRecoveryToolsAvailable = true,
     )
 }

@@ -2,7 +2,6 @@ package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.font.FontFamily
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Shapes
@@ -23,7 +22,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
 internal class WearBrandThemeTest {
 
     @Test
-    fun textNumeralsAndAuxiliaryRolesUseTheirSharedFamilies() = runComposeUiTest {
+    fun textNumeralsAndAuxiliaryRolesUseTheirSharedFamilies() = runWearComposeUiTest {
         lateinit var actual: Typography
         lateinit var shapes: Shapes
         lateinit var text: FontFamily

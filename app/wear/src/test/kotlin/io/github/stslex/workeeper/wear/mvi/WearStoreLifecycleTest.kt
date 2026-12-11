@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -28,6 +27,7 @@ import io.github.stslex.workeeper.wear.runtime.RuntimeTestEnvironment
 import io.github.stslex.workeeper.wear.ui.WearControllerRoute
 import io.github.stslex.workeeper.wear.ui.WearGateHost
 import io.github.stslex.workeeper.wear.ui.WearScreen
+import io.github.stslex.workeeper.wear.ui.runWearComposeUiTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -49,7 +49,7 @@ internal class WearStoreLifecycleTest {
         val applicationGraph = createGraphFactory<WearApplicationGraph.Factory>().create(lifetime)
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
         try {
-            runComposeUiTest {
+            runWearComposeUiTest {
                 var contentGeneration by mutableStateOf(0)
                 var platform by mutableStateOf(WearPlatformState())
                 var creations = 0

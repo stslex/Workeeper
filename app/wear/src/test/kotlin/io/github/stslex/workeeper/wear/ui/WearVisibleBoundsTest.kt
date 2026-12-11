@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -34,7 +33,7 @@ internal class WearVisibleBoundsTest {
 
     // One composition per Robolectric sandbox; every fixture replaces the same content slot.
     @Test
-    fun measuresOnlyRealAncestorClipsAndTheDeclaredScreen() = runComposeUiTest {
+    fun measuresOnlyRealAncestorClipsAndTheDeclaredScreen() = runWearComposeUiTest {
         var fixture by mutableStateOf(BoundsFixture.VISIBLE)
         setContent {
             Box(Modifier.requiredSize(192.dp).testTag("screen")) {

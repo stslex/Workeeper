@@ -14,13 +14,14 @@ from pathlib import Path
 from ios_app_results import (
     APP_RUNS, HOST, PERSISTENCE, RECOVERY, empty_xcresult_payloads, executed, require, validate, validate_embed,
 )
+from ios_replacement_results import validate_replacement_archive
 from ios_app_test_photo import write_photo
 from kmp_native_evidence import ROOT, command, inventory, owned_simulator_runtime, provenance
 from kmp_native_model import load_model
 
 BUNDLE = "io.github.stslex.workeeper.dev"
 PROJECT = "iosApp/Workeeper.xcodeproj"
-FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache"]
+FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache", "--console=plain"]
 APP = ROOT / "installed"
 SCENE = Path("iosApp/Workeeper/AppDelegate.swift")
 DATABASE = next(Path("core/data/database/src/iosMain").rglob("AppDatabaseFactory.ios.kt"))
@@ -198,6 +199,36 @@ def recovery(udid, evidence, derived):
     (evidence / "sentinel.json").write_text(json.dumps({"version": 87008, "sentinel": sentinel, "device": udid}))
 
 
+def exercise_replacements(runtime, build_root, evidence, tree, own_device):
+    from ios_replacement_crashes import trial
+
+    evidence.mkdir()
+    nonce = str(uuid.uuid4())
+    derived = build_root / "replacement"
+    with own_device("replacement-build", runtime) as device_id:
+        xcode = ["xcodebuild", "-project", PROJECT, "-scheme", "Workeeper", "-configuration", "Debug",
+                 "-destination", f"platform=iOS Simulator,id={device_id}", "-derivedDataPath", str(derived),
+                 "-parallel-testing-enabled", "NO",
+                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WORKKEEPER_REPLACEMENT_FIXTURE",
+                 "WORKKEEPER_REPLACEMENT_FIXTURE=YES", "WORKKEEPER_VERIFY_GRADLE=YES", "build-for-testing"]
+        run(xcode, evidence / "build.log")
+    build_summary = validate_embed((evidence / "build.log").read_text())
+    products = derived / "Build/Products"
+    plan, = products.glob("*.xctestrun")
+    app = products / "Debug-iphonesimulator/Workeeper.app"
+    cases = {}
+    for point in ("Warm", "Prepared", "Renamed", "Committed", "Delivered"):
+        folder = evidence / point
+        folder.mkdir()
+        with own_device("replacement-" + point, runtime) as device_id:
+            cases[point] = trial(device_id, app, plan, folder, nonce, tree, point, views)
+        (folder / "case.json").write_text(json.dumps(cases[point], indent=2))
+        print(f"Installed {point} passed on {device_id}", flush=True)
+    record = {"nonce": nonce, "source_tree": tree, "build": build_summary, "cases": cases}
+    (evidence / "run.json").write_text(json.dumps(record, indent=2))
+    validate_replacement_archive(evidence, tree)
+
+
 def main():
     APP.mkdir(parents=True, exist_ok=False)
     prod = provenance("app")
@@ -220,6 +251,16 @@ def main():
             with separate_builds(root / (role + "-gradle"), build_dirs):
                 exercise(role, runtime, root)
             require(subprocess.check_output(["git", "diff", "--binary", "HEAD"]) == initial, "source tree changed")
+        with separate_builds(root / "replacement-gradle", build_dirs):
+            exercise_replacements(runtime, root, APP / "replacement", prod["source_tree"], device)
+            from ios_replacement_mutations import run_mutations
+            with device("replacement-controls", runtime) as udid:
+                nonce = str(uuid.uuid4())
+                os.environ.update(WORKEEPER_DATABASE_TEST_SIMULATOR=udid, WORKEEPER_INSTALL_EPOCH_NONCE=nonce,
+                                  SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_NONCE=nonce,
+                                  SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_LAUNCH="replacement-controls")
+                run_mutations(APP / "replacement-controls", prod["source_tree"])
+        require(subprocess.check_output(["git", "diff", "--binary", "HEAD"]) == initial, "source changed during replacement")
     paths = [p for p in APP.rglob("*") if p.is_file()] + [ROOT / "app-provenance.json", Path("gradle/kmp-native-identities.json")]
     receipt = {"role": "app", "valid": True, "provenance": prod,
                "files": inventory(paths, allowed_empty=empty_xcresult_payloads(APP)),

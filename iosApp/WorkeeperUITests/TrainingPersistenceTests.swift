@@ -33,6 +33,72 @@ class WorkeeperUITestCase: XCTestCase {
         if app.keyboards.firstMatch.exists { app.typeText("\n") }
     }
 
+    private func waitForEditor(_ message: String, until condition: @escaping () -> Bool) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        if XCTWaiter.wait(for: [expectation], timeout: 15) == .completed { return true }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = message
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTFail(message + "\n" + app.debugDescription)
+        return false
+    }
+
+    func enterExerciseName(_ name: String) {
+        let field = ready(element("ExerciseEditNameField"), "Exercise editor did not open")
+        let keyboard = app.keyboards.firstMatch
+        let introduction = app.otherElements["UIContinuousPathIntroductionView"]
+        let continueButton = introduction.buttons["Continue"]
+        let returnKey = keyboard.buttons.matching(NSPredicate(
+            format: "label IN[c] %@ OR identifier IN[c] %@", ["Done", "Return"], ["Done", "Return"])).firstMatch
+
+        func keyboardReady() -> Bool {
+            !introduction.exists && returnKey.exists && returnKey.isHittable
+        }
+        func canContinue() -> Bool { continueButton.exists && continueButton.isHittable }
+        func dismissIntroduction() -> Bool {
+            continueButton.tap()
+            return waitForEditor("Keyboard unavailable after Continue", until: keyboardReady)
+        }
+
+        field.tap()
+        guard waitForEditor("Exercise keyboard did not open", until: { canContinue() || keyboardReady() }) else { return }
+        if canContinue() && !dismissIntroduction() { return }
+        field.typeText(name)
+        guard waitForEditor("Exercise name did not reach the field", until: {
+            field.value as? String == name || canContinue()
+        }) else { return }
+        if canContinue() {
+            guard dismissIntroduction() else { return }
+            if field.value as? String != name {
+                // A first-use tutorial can interrupt an in-flight key sequence.
+                field.typeKey("a", modifierFlags: .command)
+                field.typeText(name)
+            }
+        }
+        guard waitForEditor("Exercise field value differs from the typed name", until: {
+            field.value as? String == name
+        }) else { return }
+        returnKey.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 15), "Exercise keyboard still covers the editor")
+    }
+
+    func tapExerciseSave() {
+        let save = element("ExerciseEditSaveButton")
+        guard waitForEditor("Exercise Save is not hittable", until: { save.exists && save.isHittable }) else { return }
+        save.tap()
+    }
+
+    func saveNewExercise(named name: String) {
+        enterExerciseName(name)
+        tapExerciseSave()
+    }
+
+    func exerciseRows(named name: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label == %@", "AllExercisesItemName_", name))
+    }
+
 }
 
 @MainActor
@@ -71,9 +137,9 @@ final class TrainingPersistenceTests: WorkeeperUITestCase {
         XCTAssertEqual(rows(template).count, 0)
         tap("BottomAppBarItem_EXERCISES")
         tap("AllExercisesFab")
-        enter(exercise, in: "ExerciseEditNameField")
-        tap("ExerciseEditSaveButton")
-        ready(app.staticTexts[exercise].firstMatch, "Created exercise missing from Exercises")
+        saveNewExercise(named: exercise)
+        ready(exerciseRows(named: exercise).firstMatch, "Created exercise missing from Exercises")
+        XCTAssertEqual(exerciseRows(named: exercise).count, 1)
         trainings()
         tap("AllTrainingsFab")
         enter(template, in: "TrainingEditNameField")
@@ -124,13 +190,13 @@ final class WorkeeperMediaUITests: WorkeeperUITestCase {
         XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 10))
     }
 
-    func testPickedImageSurvivesRelaunchInPreviewAndViewer() throws {
+    func testPickedImageSurvivesRelaunchInPreviewAndViewer() async throws {
         let exercise = "Photo " + String(UUID().uuidString.prefix(8))
         app.launch()
         ready(element("HomeGraph"), "Shared Home missing")
         tap("BottomAppBarItem_EXERCISES")
         tap("AllExercisesFab")
-        enter(exercise, in: "ExerciseEditNameField")
+        enterExerciseName(exercise)
         tap("ExerciseDescriptionImage")
         tap("ExerciseImageSourceGallery")
         let photos = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Photos")).firstMatch
@@ -142,8 +208,10 @@ final class WorkeeperMediaUITests: WorkeeperUITestCase {
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         ready(photo, "Fixture photo missing from system picker")
         photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        try assertPhoto(element("ExerciseDescriptionImage"))
-        tap("ExerciseEditSaveButton")
+        let preview = app.buttons.matching(identifier: "ExerciseDescriptionImage")
+            .matching(NSPredicate(format: "label == %@", "Attached exercise photo")).firstMatch
+        try await assertPhoto(preview)
+        tapExerciseSave()
         ready(app.staticTexts[exercise].firstMatch, "Saved exercise missing")
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
@@ -151,31 +219,43 @@ final class WorkeeperMediaUITests: WorkeeperUITestCase {
         ready(element("HomeGraph"), "Shared Home missing after relaunch")
         tap("BottomAppBarItem_EXERCISES")
         ready(app.staticTexts[exercise].firstMatch, "Saved exercise missing on relaunch").tap()
-        try assertPhoto(element("ExerciseDescriptionImage"))
+        try await assertPhoto(preview)
         tap("ExerciseDescriptionImage")
         let fullSize = ready(element("ImageViewerImage"), "Full-size exercise image missing")
         XCTAssertEqual(fullSize.label, "Exercise image, full size")
-        try assertPhoto(fullSize)
+        try await assertPhoto(fullSize)
     }
 
-    private func assertPhoto(_ element: XCUIElement) throws {
-        ready(element, "Photo region missing")
-        let check = NSPredicate { _, _ in
-            guard let image = element.screenshot().image.cgImage else { return false }
-            var rgba = [UInt8](repeating: 0, count: 16 * 16 * 4)
-            let drawn = rgba.withUnsafeMutableBytes { bytes in
-                guard let context = CGContext(data: bytes.baseAddress, width: 16, height: 16, bitsPerComponent: 8,
-                                              bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
-                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
-                context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-                return true
-            }
-            guard drawn else { return false }
-            let left = (8 * 16 + 4) * 4
-            let right = (8 * 16 + 11) * 4
-            return rgba[left] > 180 && rgba[left + 2] < 70 && rgba[right] < 70 && rgba[right + 2] > 180
+    private func assertPhoto(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) async throws {
+        ready(element, "Photo region missing", file: file, line: line)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(12)
+        var crop: XCUIScreenshot
+        repeat {
+            crop = element.screenshot()
+            if let image = crop.image.cgImage, showsFixtureColors(image) { return }
+            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(200)))
+        } while clock.now < deadline
+
+        let attachment = XCTAttachment(screenshot: crop)
+        attachment.name = "Last photo pixel sample"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCTFail("Expected red left and blue right in the loaded image\n" + app.debugDescription, file: file, line: line)
+    }
+
+    private func showsFixtureColors(_ image: CGImage) -> Bool {
+        var rgba = [UInt8](repeating: 0, count: 16 * 16 * 4)
+        let drawn = rgba.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: 16, height: 16, bitsPerComponent: 8,
+                                          bytesPerRow: 64, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            return true
         }
-        let loaded = XCTNSPredicateExpectation(predicate: check, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed, "Expected red left and blue right in the loaded image")
+        guard drawn else { return false }
+        let left = (8 * 16 + 4) * 4
+        let right = (8 * 16 + 11) * 4
+        return rgba[left] > 180 && rgba[left + 2] < 70 && rgba[right] < 70 && rgba[right + 2] > 180
     }
 }
