@@ -263,8 +263,8 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     require(info["CFBundleIdentifier"] == BUNDLE, "wrong build product")
     (directory / "command.json").write_text(json.dumps(args))
     shutil.copyfile(specific, directory / "case.xctestrun")
+    wait_for_destination(udid, specific, directory, time.monotonic() + STARTUP_SECONDS)
     started = time.monotonic()
-    wait_for_destination(udid, specific, directory, started + STARTUP_SECONDS)
     with (directory / "test.log").open("x") as log:
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
         try:

@@ -631,8 +631,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
       - name: Use CI-optimized Gradle properties
-        run: cp .github/properties/gradle-ci.properties gradle.properties
+        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
 
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
@@ -782,8 +783,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
       - name: Use CI-optimized Gradle properties
-        run: cp .github/properties/gradle-ci.properties gradle.properties
+        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
 
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
@@ -875,8 +877,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
       - name: Use CI-optimized Gradle properties
-        run: cp .github/properties/gradle-ci.properties gradle.properties
+        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
 
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties

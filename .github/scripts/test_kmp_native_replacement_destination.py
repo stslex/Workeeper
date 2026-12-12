@@ -63,6 +63,81 @@ class ReplacementDestinationTest(unittest.TestCase):
         with TemporaryDirectory() as tmp, self.assertRaisesRegex(RuntimeError, self.udid):
             self.probe(Path(tmp), iter([listing, listing]), booted=False)
 
+    def test_slow_showdestinations_exceeds_20_seconds_with_expected_timeouts(self):
+        now = 0
+        timeouts = []
+        header = 'Destinations compatible with the "Workeeper" scheme:'
+        device = {"udid": self.udid, "state": "Booted", "isAvailable": True}
+        inventory = json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-26-5": [device]}})
+
+        def execute(args, **kwargs):
+            nonlocal now
+            timeouts.append((args[0], kwargs["timeout"]))
+            if args[0] == "xcrun":
+                now += 1
+                return subprocess.CompletedProcess(args, 0, stdout=inventory)
+            now += 25
+            return subprocess.CompletedProcess(args, 0, stdout=header + "\n" + self.assigned)
+
+        with TemporaryDirectory() as tmp, \
+                patch.object(destination.subprocess, "run", side_effect=execute), \
+                patch.object(destination.time, "monotonic", side_effect=lambda: now), \
+                patch.object(destination.time, "sleep"):
+            root = Path(tmp)
+            destination.wait_for_destination(self.udid, root / "Warm.xctestrun", root, 360)
+        self.assertEqual(timeouts, [("xcrun", 45), ("xcodebuild", 120)])
+
+    def test_per_call_timeouts_clamp_to_remaining_budget(self):
+        now = 0
+        timeouts = []
+        header = 'Destinations compatible with the "Workeeper" scheme:'
+        device = {"udid": self.udid, "state": "Booted", "isAvailable": True}
+        inventory = json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-26-5": [device]}})
+
+        def execute(args, **kwargs):
+            nonlocal now
+            timeouts.append((args[0], kwargs["timeout"]))
+            if args[0] == "xcrun":
+                now += 3
+                return subprocess.CompletedProcess(args, 0, stdout=inventory)
+            return subprocess.CompletedProcess(args, 0, stdout=header + "\n" + self.assigned)
+
+        with TemporaryDirectory() as tmp, \
+                patch.object(destination.subprocess, "run", side_effect=execute), \
+                patch.object(destination.time, "monotonic", side_effect=lambda: now), \
+                patch.object(destination.time, "sleep"):
+            root = Path(tmp)
+            destination.wait_for_destination(self.udid, root / "Warm.xctestrun", root, 10)
+        self.assertEqual(timeouts, [("xcrun", 10), ("xcodebuild", 7)])
+
+    def test_timeout_expired_logs_null_exit_and_retries_until_eligible(self):
+        now = 0
+        calls = 0
+        header = 'Destinations compatible with the "Workeeper" scheme:'
+        device = {"udid": self.udid, "state": "Booted", "isAvailable": True}
+        inventory = json.dumps({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-26-5": [device]}})
+
+        def execute(args, **kwargs):
+            nonlocal now, calls
+            if args[0] == "xcrun":
+                return subprocess.CompletedProcess(args, 0, stdout=inventory)
+            calls += 1
+            if calls == 1:
+                now += 120
+                raise subprocess.TimeoutExpired(args, kwargs["timeout"], output=b"partial\n")
+            return subprocess.CompletedProcess(args, 0, stdout=header + "\n" + self.assigned)
+
+        with TemporaryDirectory() as tmp, \
+                patch.object(destination.subprocess, "run", side_effect=execute), \
+                patch.object(destination.time, "monotonic", side_effect=lambda: now), \
+                patch.object(destination.time, "sleep"):
+            root = Path(tmp)
+            destination.wait_for_destination(self.udid, root / "Warm.xctestrun", root, 360)
+            rows = [json.loads(line) for line in (root / "destination.jsonl").read_text().splitlines()]
+        timed_out = [row for row in rows if row["command"][0] == "xcodebuild"][0]
+        self.assertIsNone(timed_out["exit"])
+        self.assertEqual(timed_out["output"], "partial\n")
+
 
 if __name__ == "__main__":
     unittest.main()

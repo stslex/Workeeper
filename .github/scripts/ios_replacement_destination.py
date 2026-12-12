@@ -5,6 +5,10 @@ import subprocess
 import time
 
 
+SIMCTL_TIMEOUT_SECONDS = 45
+XCODEBUILD_TIMEOUT_SECONDS = 120
+
+
 def eligible_destination(inventory, udid):
     eligible = False
     for line in inventory.splitlines():
@@ -26,22 +30,27 @@ def wait_for_destination(udid, plan, directory, deadline):
     # showdestinations emits human-readable sections even with -json.
     env = {**os.environ, "LC_ALL": "C"}
     with (directory / "destination.jsonl").open("x") as log:
-        def capture(args):
+        def capture(args, limit):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
             try:
                 result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, timeout=min(20, remaining), env=env)
+                                        text=True, timeout=min(limit, remaining), env=env)
                 code, output = result.returncode, result.stdout
             except subprocess.TimeoutExpired as failure:
-                code, output = None, (failure.stdout or b"").decode(errors="replace")
+                raw = failure.stdout
+                if isinstance(raw, bytes):
+                    output = raw.decode(errors="replace")
+                else:
+                    output = raw or ""
+                code = None
             print(json.dumps({"command": args, "time": time.time(), "exit": code, "output": output}), file=log, flush=True)
             return output if code == 0 else None
 
         while time.monotonic() < deadline:
-            inventory = capture(simctl)
-            destinations = capture(xcode)
+            inventory = capture(simctl, SIMCTL_TIMEOUT_SECONDS)
+            destinations = capture(xcode, XCODEBUILD_TIMEOUT_SECONDS)
             if inventory and destinations:
                 booted = any(device["udid"] == udid and device["state"] == "Booted" and device["isAvailable"]
                              for devices in json.loads(inventory)["devices"].values() for device in devices)

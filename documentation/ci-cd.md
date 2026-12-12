@@ -775,7 +775,8 @@ Generated at build time on CI (never committed):
 
 CI Gradle property overrides live under `.github/properties/`:
 
-- `gradle-ci.properties` is copied over `gradle.properties` to tune memory and parallelism.
+- `gradle-ci.properties` is copied over `gradle.properties` on Linux jobs to tune memory and parallelism.
+- `gradle-macos-ci.properties` is copied over `gradle.properties` across all three `macos-26` producer jobs (`kmp-ios-simulator`, `kmp-ios-app`, `kmp-ios-device`) with `-Xmx3584m`, `-Xmx2g` Kotlin daemon, and `org.gradle.workers.max=2` to fit 7 GB runners while keeping identical `gradle.properties` hashes.
 - `gradle-convention-ci.properties` is copied over `build-logic/gradle.properties`.
 
 For local development, `keystore.properties` and the `google-services.json` files are not

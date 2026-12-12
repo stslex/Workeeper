@@ -1,4 +1,4 @@
-from contextlib import nullcontext, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from io import StringIO
 import json
 import plistlib
@@ -102,22 +102,105 @@ class ReplacementStartupTest(unittest.TestCase):
             self.coordinate()
         self.assertAlmostEqual(self.elapsed, 360, delta=0.3)
 
-    def test_destination_lookup_uses_the_same_360_second_startup_budget(self):
+    def test_runner_startup_respects_remaining_budget_from_started(self):
         self.elapsed = 355
         with self.assertRaisesRegex(RuntimeError, "^XCTest runner startup$"):
             self.coordinate()
         self.assertAlmostEqual(self.elapsed, 360, delta=0.3)
+
+    def test_trial_decouples_destination_wait_budget_from_runner_startup_budget(self):
+        plan = self.root / "plan.xctestrun"
+        plan.write_bytes(plistlib.dumps({"ui": {"IsUITestBundle": True}}))
+        (self.root / "Info.plist").write_bytes(plistlib.dumps(
+            {"CFBundleIdentifier": runner.BUNDLE, "CFBundleExecutable": "Workeeper"}))
+        now = 100.0
+        observed = {}
+
+        def fake_wait(udid, specific, directory, deadline):
+            nonlocal now
+            observed["wait_deadline"] = deadline
+            now += 210.0
+
+        def fake_popen(args, **kwargs):
+            observed["popen_time"] = now
+            return self.proc
+
+        def fake_coordinate(proc, folder, udid, nonce, token, source, point, built_executable, started):
+            observed["coordinate_started"] = started
+            raise RuntimeError("stop-after-coordinate")
+
+        clock = Mock()
+        clock.monotonic.side_effect = lambda: now
+        with patch.object(runner, "time", clock), \
+                patch.object(runner, "wait_for_destination", side_effect=fake_wait), \
+                patch.object(runner.subprocess, "Popen", side_effect=fake_popen), \
+                patch.object(runner, "coordinate", side_effect=fake_coordinate), \
+                self.assertRaisesRegex(RuntimeError, "^stop-after-coordinate$"):
+            runner.trial(self.device, self.root, plan, self.root, "nonce", "tree", "Warm", Mock())
+        self.assertEqual(observed["wait_deadline"], 100.0 + runner.STARTUP_SECONDS)
+        self.assertEqual(observed["popen_time"], 310.0)
+        self.assertEqual(observed["coordinate_started"], 310.0)
 
     def test_fixture_build_selects_the_assigned_ios_simulator(self):
         device = Mock(return_value=nullcontext(self.device))
         with patch.object(run_ios_app, "run", side_effect=InterruptedError("fixture build")) as build, \
                 self.assertRaisesRegex(InterruptedError, "fixture build"):
             run_ios_app.exercise_replacements("runtime", self.root, self.root / "evidence", "tree", device)
-        device.assert_called_once_with("replacement-build", "runtime")
+        device.assert_called_once_with("replacement-build", "runtime", boot=False)
         args = build.call_args.args[0]
         self.assertEqual(args[0], "xcodebuild")
         self.assertEqual(args[-1], "build-for-testing")
         self.assertEqual(args[args.index("-destination") + 1], f"platform=iOS Simulator,id={self.device}")
+
+    def test_exercise_replacements_builds_shutdown_stops_daemons_then_boots_case_simulators(self):
+        import ios_replacement_crashes as crashes
+
+        events = []
+        evidence = self.root / "evidence"
+        points = ("Warm", "Prepared", "Renamed", "Committed", "Delivered")
+
+        @contextmanager
+        def fake_device(label, runtime, *, boot=True):
+            events.append(("enter", label, boot))
+            try:
+                yield f"udid-{label}"
+            finally:
+                events.append(("exit", label))
+
+        def fake_run(args, log):
+            events.append(("run", args[0], args[-1]))
+            log.write_text("build ok")
+            products = self.root / "replacement/Build/Products"
+            products.mkdir(parents=True, exist_ok=True)
+            (products / "Workeeper.xctestrun").write_bytes(b"plan")
+
+        def fake_stop():
+            events.append(("stop_build_daemons",))
+
+        def fake_trial(udid, app, plan, folder, nonce, tree, point, views):
+            events.append(("trial", point, udid))
+            return {"point": point}
+
+        with patch.object(run_ios_app, "run", side_effect=fake_run), \
+                patch.object(run_ios_app, "stop_build_daemons", side_effect=fake_stop), \
+                patch.object(run_ios_app, "validate_embed", return_value="100 actionable tasks: 100 executed"), \
+                patch.object(run_ios_app, "validate_replacement_archive"), \
+                patch.object(crashes, "trial", side_effect=fake_trial):
+            run_ios_app.exercise_replacements("runtime", self.root, evidence, "tree", fake_device)
+
+        expected = [
+            ("enter", "replacement-build", False),
+            ("run", "xcodebuild", "build-for-testing"),
+            ("exit", "replacement-build"),
+            ("stop_build_daemons",),
+        ]
+        for point in points:
+            expected.extend([
+                ("enter", f"replacement-{point}", True),
+                ("trial", point, f"udid-replacement-{point}"),
+                ("exit", f"replacement-{point}"),
+            ])
+        self.assertEqual(events, expected)
 
     def test_startup_marker_with_wrong_token_is_rejected(self):
         (self.handshake / "runner-started.ready").write_text(self.token + "\n")
