@@ -33,8 +33,13 @@ dependencies {
 tasks {
     test {
         useJUnitPlatform()
+        if (providers.gradleProperty("ciVerification").orNull == "true") {
+            outputs.upToDateWhen { false }
+            outputs.doNotCacheIf("CI test execution is never cached") { true }
+        }
         systemProperty("workeeper.repository", rootProject.projectDir.parentFile.absolutePath)
         systemProperty("workeeper.gradleInstallation", gradle.gradleHomeDir!!.absolutePath)
+        systemProperty("workeeper.junitClasspath", configurations.testRuntimeClasspath.get().asPath)
     }
     pluginUnderTestMetadata {
         pluginClasspath.from(testPluginClasspath)
@@ -87,6 +92,10 @@ gradlePlugin {
         register("lintConvention") {
             id = libs.plugins.convention.lint.get().pluginId
             implementationClass = "LintConventionPlugin"
+        }
+        register("ciVerification") {
+            id = libs.plugins.convention.ciVerification.get().pluginId
+            implementationClass = "io.github.stslex.workeeper.CiVerificationConventionPlugin"
         }
     }
 }

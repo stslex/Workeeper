@@ -21,7 +21,7 @@ import java.util.zip.ZipFile
  * classpath: androidx.test silently drops a filter it cannot load. See the phase-0 filter spec.
  */
 @CacheableTask
-abstract class VerifyInstrumentedSuiteClasspathTask : DefaultTask() {
+abstract class VerifyInstrumentedSuiteClasspathTask : DefaultTask(), CiVerificationTask {
 
     /** Every `.kt`/`.java` file under the module's instrumented-test source roots. */
     @get:InputFiles

@@ -3,6 +3,7 @@ import AppExt.findPluginId
 import AppExt.findVersionInt
 import AppExt.libs
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
+import io.github.stslex.workeeper.CiVerificationConventionPlugin
 import io.github.stslex.workeeper.configureLintOptions
 import io.gitlab.arturbosch.detekt.extensions.DetektExtension
 import org.gradle.api.Plugin
@@ -52,6 +53,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             registerSourceOwnership(kmpExtension)
             registerKmpDependencyEdges()
             registerVerificationExport()
+            rootProject.pluginManager.apply(CiVerificationConventionPlugin::class.java)
             if (path == ":app:common") {
                 rootProject.pluginManager.apply(KmpVerificationConventionPlugin::class.java)
             }
