@@ -76,16 +76,16 @@ All three Linux producers copy `.github/properties/gradle-ci.properties` and `.g
 
 1. **`android-unit-tests` (40m timeout):**
    - Runs `testDebugUnitTest verifyHostUnitTestFloor :core:ui:mvi:verifyMviHostIdentities` (adding `-PwearUnitTestFlavors=store` on `pull_request`) under `run_with_resource_samples.sh`.
+   - Runs `:app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --tests '*ReleaseRuntimeBoundaryTest*' :app:wear:verifyWearReleaseBoundaryIdentities -PciVerification=true --build-cache` (reusing `~/.m2/repository/org/robolectric/` populated on the same runner).
    - Publishes `Unit Test Results` and `Detailed Unit Test Report`, and uploads failure XMLs on failure.
 2. **`android-assembly-goldens` (40m timeout):**
    - Runs `assembleDebug`, stops Gradle/Kotlin daemons, runs `assembleDebugAndroidTest --max-workers=2`, and runs `verifyPaparazziDebug` (retaining `paparazzi-failure-diffs` on failure).
    - Designated sole Linux cache writer on `push` to `master`/`dev` for both Gradle User Home (`setup-gradle@v5`) and `~/.konan`.
 3. **`android-static-analysis` (40m timeout):**
-   - Runs `./gradlew -p build-logic :convention:check -PciVerification=true --no-configuration-cache --console=plain`.
+   - Runs `./gradlew -p build-logic :convention:check -PciVerification=true --no-build-cache --no-configuration-cache --console=plain`.
    - Runs `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true --build-cache --no-configuration-cache`.
    - Runs `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`, and `:lint-rules:test`.
    - Runs `assert_wear_transport_gate.py --self-test` + scan, `personal_data_gate.py -v`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`.
-   - Runs `:app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --tests '*ReleaseRuntimeBoundaryTest*' :app:wear:verifyWearReleaseBoundaryIdentities -PciVerification=true --build-cache`.
    - Uploads Detekt/Lint reports and PR lint annotations.
 4. **`release-bundles` (60m timeout):**
    - Keeps `bundletoolClasspath`, `:app:store:bundleRelease`, `:app:wear:bundleStoreRelease` (`-x :app:store:uploadCrashlyticsMappingFileRelease`), dry-run verification, Play bundle identity assertions, swap control, screenshot gate, and release helper self-tests, now consuming the shared `build` Gradle cache in read-only mode.

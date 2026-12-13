@@ -77,31 +77,31 @@ all test execution tasks (`Test`, `KotlinNativeTest`, `KotlinNativeSimulatorTest
 `linkDebugTestIosArm64`, and cleans stale JUnit XML before each test task executes:
 
 - **`android-unit-tests`**: runs `testDebugUnitTest verifyHostUnitTestFloor :core:ui:mvi:verifyMviHostIdentities`
-  (passing `-PwearUnitTestFlavors=store` on `pull_request`, wrapped in `run_with_resource_samples.sh`)
+  (passing `-PwearUnitTestFlavors=store` on `pull_request`, wrapped in `run_with_resource_samples.sh`),
+  then runs `:app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --tests '*ReleaseRuntimeBoundaryTest*' :app:wear:verifyWearReleaseBoundaryIdentities` (reusing `~/.m2/repository/org/robolectric/` populated by `testDebugUnitTest` on the same runner)
   and publishes **Unit Test Results** / **Detailed Unit Test Report**. `verifyHostUnitTestFloor`
   enforces `gradle/verification/host-unit-test-floor.json` (`>= 386` fresh suites / `>= 3,043`
   fresh testcases on store-only PR runs; both Wear flavors run on `dev`/`master` pushes) and
   `:core:ui:mvi:verifyMviHostIdentities` asserts all 20 MVI host identities.
 - **`android-assembly-goldens`**: runs `assembleDebug`, stops build daemons, runs
   `assembleDebugAndroidTest --max-workers=2`, and runs `verifyPaparazziDebug`.
-- **`android-static-analysis`**: runs `./gradlew -p build-logic :convention:check --no-configuration-cache`,
+- **`android-static-analysis`**: runs `./gradlew -p build-logic :convention:check --no-build-cache --no-configuration-cache`,
   `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster --no-configuration-cache`,
   `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`,
   `:lint-rules:test`, `.github/scripts/assert_wear_transport_gate.py`,
-  `documentation/personal_data_gate.py -v`, `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`,
-  and `:app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --tests '*ReleaseRuntimeBoundaryTest*' :app:wear:verifyWearReleaseBoundaryIdentities`.
+  `documentation/personal_data_gate.py -v`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`.
 - **`build` (`Build and Unit Tests`)**: `if: always()`, inspects `needs.android-unit-tests.result`,
   `needs.android-assembly-goldens.result`, and `needs.android-static-analysis.result` and fails
   closed unless all three equal `success`.
 
-The last line proves the Wear release boundary on **storeRelease**, the variant that ships: the
+The Wear release test proves the boundary on **storeRelease**, the variant that ships: the
 release runtime is the connected owner-backed runtime of
 [wear-paired-transport.md](feature-specs/wear-paired-transport.md) §7.7, no synthetic source or
 acceptance receiver is reachable, with an empty cache the Tile declares no freshness interval, and
 the release factory's runtime forwards the phone's change signal
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §10.1). The release boundary test, M-S20's
 named test, runs only here.
-The `Assert Wear transport privacy gate` step of the same job runs
+The `Assert Wear transport privacy gate` step of `android-static-analysis` runs
 `.github/scripts/assert_wear_transport_gate.py` (self-test first): no tracked Kotlin source names
 the Data Layer outside the four allowlisted files
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §8), matched as whole repository paths,

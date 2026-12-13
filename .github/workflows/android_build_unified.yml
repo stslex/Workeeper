@@ -115,8 +115,17 @@ jobs:
           -PciVerification=true --build-cache --full-stacktrace
           ${{ github.event_name == 'pull_request' && '-PwearUnitTestFlavors=store' || '' }}
 
+      - name: Run Wear release variant and boundary test
+        id: wear_release_tests
+        run: >
+          ./gradlew :app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest
+          -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
+          --tests '*ReleaseRuntimeBoundaryTest*'
+          :app:wear:verifyWearReleaseBoundaryIdentities
+          -PciVerification=true --build-cache --full-stacktrace --console=plain
+
       - name: Upload failing unit test evidence
-        if: ${{ !cancelled() && steps.unit_tests.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.unit_tests.outcome == 'failure' || steps.wear_release_tests.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-failure-results
@@ -287,7 +296,7 @@ jobs:
           key: ${{ steps.konan_key.outputs.key }}
 
   android-static-analysis:
-    name: Android Static Analysis and Wear Release
+    name: Android Static Analysis
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -398,14 +407,6 @@ jobs:
 
       - name: Run CI script unit tests
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
-
-      - name: Run Wear release variant and boundary test
-        run: >
-          ./gradlew :app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest
-          -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
-          --tests '*ReleaseRuntimeBoundaryTest*'
-          :app:wear:verifyWearReleaseBoundaryIdentities
-          -PciVerification=true --build-cache --full-stacktrace --console=plain
 
       - name: Upload detekt reports
         uses: actions/upload-artifact@v4
