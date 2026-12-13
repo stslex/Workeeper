@@ -43,6 +43,13 @@ class CiVerificationConventionPlugin : Plugin<Project> {
                     usesService(clock)
                     doFirst { clock.get() }
                 }
+                tasks.withType(Test::class.java).configureEach {
+                    // GUARD: repo1.maven.org rate-limits shared GitHub runner IPs with HTTP 429; default forked
+                    // test workers to Google's Maven Central mirror so any unseeded Robolectric SDK still resolves.
+                    val robolectricRepoUrl = providers.gradleProperty("robolectricRepoUrl")
+                        .getOrElse(GCS_MAVEN_CENTRAL_MIRROR)
+                    systemProperty(ROBOLECTRIC_REPO_URL_PROPERTY, robolectricRepoUrl)
+                }
                 tasks.withType(VerifyJUnitIdentitiesTask::class.java).configureEach {
                     this.clock.set(clock)
                     usesService(clock)
@@ -100,5 +107,7 @@ class CiVerificationConventionPlugin : Plugin<Project> {
         const val HOST_FLOOR_PATH = "gradle/verification/host-unit-test-floor.json"
         const val HOST_FLOOR_DIR_PATTERN =
             "^(test|test(Dev|Store)?DebugUnitTest|testAndroidHostTest|verifyEmulatorAcceptanceRunner)$"
+        const val ROBOLECTRIC_REPO_URL_PROPERTY = "robolectric.dependency.repo.url"
+        const val GCS_MAVEN_CENTRAL_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2"
     }
 }

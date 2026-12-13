@@ -51,6 +51,38 @@ class CiVerificationAntiVacuityTest {
         )
     }
 
+    @Test
+    fun ciVerificationConfiguresRobolectricMirrorInTestWorkersOnly() {
+        setupJvmFixture()
+
+        val localRun = runner(
+            "test",
+            "-PexpectedRobolectricRepoUrl=UNSET",
+            "--build-cache",
+            "--no-configuration-cache",
+        ).build()
+        assertEquals(TaskOutcome.SUCCESS, localRun.task(":test")?.outcome, localRun.output)
+
+        val defaultMirrorRun = runner(
+            "test",
+            "-PciVerification=true",
+            "-PexpectedRobolectricRepoUrl=https://maven-central.storage-download.googleapis.com/maven2",
+            "--build-cache",
+            "--no-configuration-cache",
+        ).build()
+        assertEquals(TaskOutcome.SUCCESS, defaultMirrorRun.task(":test")?.outcome, defaultMirrorRun.output)
+
+        val overrideMirrorRun = runner(
+            "test",
+            "-PciVerification=true",
+            "-ProbolectricRepoUrl=https://example.invalid/maven2",
+            "-PexpectedRobolectricRepoUrl=https://example.invalid/maven2",
+            "--build-cache",
+            "--no-configuration-cache",
+        ).build()
+        assertEquals(TaskOutcome.SUCCESS, overrideMirrorRun.task(":test")?.outcome, overrideMirrorRun.output)
+    }
+
     private fun setupJvmFixture() {
         val classpathEntries = System.getProperty("workeeper.junitClasspath")
             .split(File.pathSeparator)
@@ -83,6 +115,10 @@ class CiVerificationAntiVacuityTest {
 
             tasks.test {
                 useJUnitPlatform()
+                systemProperty(
+                    "expected.robolectric.repo.url",
+                    providers.gradleProperty("expectedRobolectricRepoUrl").orElse("").get(),
+                )
             }
             """.trimIndent(),
         )
@@ -114,6 +150,11 @@ class CiVerificationAntiVacuityTest {
                 @Test
                 void passes() {
                     assertEquals(2, Sample.add(1, 1));
+                    String expected = System.getProperty("expected.robolectric.repo.url", "");
+                    if (!expected.isEmpty()) {
+                        String actual = System.getProperty("robolectric.dependency.repo.url");
+                        assertEquals("UNSET".equals(expected) ? null : expected, actual);
+                    }
                 }
             }
             """.trimIndent(),

@@ -107,6 +107,48 @@ jobs:
             ${{ steps.konan_key.outputs.prefix }}
             ${{ steps.konan_key.outputs.kotlin_prefix }}
 
+      # GUARD: repo1.maven.org rate-limits shared GitHub runner IPs with HTTP 429; pre-seeding
+      # ~/.m2 from Google's Maven Central mirror with retries and SHA-512 checks keeps JUnit
+      # worker JVMs off Robolectric's unretried HttpURLConnection path.
+      - name: Pre-seed Robolectric SDK artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          m2_base="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          gcs_mirror="https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented"
+          central_fallback="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented"
+          staging="$(mktemp -d)"
+          trap 'rm -rf "$staging"' EXIT
+          for ver in \
+            4.1.2_r1-robolectric-r1-i4 \
+            9-robolectric-4913185-2-i7 \
+            11-robolectric-6757853-i7 \
+            13-robolectric-9030017-i7; do
+            dest="$m2_base/$ver"
+            artifact="android-all-instrumented-$ver"
+            if [[ -f "$dest/$artifact.jar" && -f "$dest/$artifact.pom" ]]; then
+              continue
+            fi
+            mkdir -p "$dest"
+            for ext in pom pom.sha512 jar jar.sha512; do
+              file="$artifact.$ext"
+              curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+                "$gcs_mirror/$ver/$file" -o "$staging/$file" \
+                || curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+                  "$central_fallback/$ver/$file" -o "$staging/$file"
+            done
+            for kind in pom jar; do
+              expected="$(tr -d '[:space:]' < "$staging/$artifact.$kind.sha512")"
+              actual="$(sha512sum "$staging/$artifact.$kind" | awk '{print $1}')"
+              if [[ "${expected,,}" != "${actual,,}" ]]; then
+                echo "SHA-512 mismatch for $artifact.$kind: expected $expected, got $actual" >&2
+                exit 1
+              fi
+            done
+            mv "$staging/$artifact.pom" "$staging/$artifact.pom.sha512" \
+              "$staging/$artifact.jar" "$staging/$artifact.jar.sha512" "$dest/"
+          done
+
       - name: Run Unit Tests
         id: unit_tests
         run: >
