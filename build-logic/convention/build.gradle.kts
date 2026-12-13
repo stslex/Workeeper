@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     `kotlin-dsl`
 }
@@ -36,6 +38,21 @@ tasks {
         if (providers.gradleProperty("ciVerification").orNull == "true") {
             outputs.upToDateWhen { false }
             outputs.doNotCacheIf("CI test execution is never cached") { true }
+        }
+        testLogging {
+            events("failed")
+            exceptionFormat = TestExceptionFormat.FULL
+            showExceptions = true
+            showCauses = true
+            showStackTraces = true
+        }
+        val testKitDir = layout.buildDirectory.dir("test-kit")
+        systemProperty("org.gradle.testkit.dir", testKitDir.get().asFile.absolutePath)
+        doFirst {
+            val dir = testKitDir.get().asFile.apply { mkdirs() }
+            dir.resolve("gradle.properties").writeText(
+                "org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8\n",
+            )
         }
         systemProperty("workeeper.repository", rootProject.projectDir.parentFile.absolutePath)
         systemProperty("workeeper.gradleInstallation", gradle.gradleHomeDir!!.absolutePath)

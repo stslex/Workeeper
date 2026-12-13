@@ -372,7 +372,7 @@ jobs:
       - name: Run convention functional tests
         run: |
           ./gradlew -p build-logic :convention:check \
-            -PciVerification=true --no-configuration-cache --full-stacktrace --console=plain
+            -PciVerification=true --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
 
       - name: Verify KMP migration contracts and Native roster
         run: |
@@ -581,7 +581,7 @@ jobs:
   kmp-ios-kit-smoke:
     name: KMP iOS kit smoke
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 120
 
     steps:
       - name: Checkout branch

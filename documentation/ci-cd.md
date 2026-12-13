@@ -345,7 +345,7 @@ property of the workflow.
 ## KMP iOS kit smoke job
 
 `KMP iOS kit smoke` (`kmp-ios-kit-smoke`, required check) runs on a single `macos-26` runner with a
-45-minute timeout:
+120-minute cold-cache timeout ceiling (targeting ~10–15 minutes warm-cache once `dev` push writes both caches):
 
 1. **Toolchain & caches:** selects `/Applications/Xcode_26.6.app/Contents/Developer`, sets up
    JDK 21, `setup-gradle@v5` (read-only on `pull_request`; read-write on `push` to `master`/`dev`),
@@ -376,7 +376,12 @@ property of the workflow.
 ## iOS UI test workflow
 
 `ios_ui_tests.yml` runs ONLY on `workflow_dispatch` and `workflow_call` (invoked by
-`android_deploy_prod.yml`, skippable via `skip_ui_tests`) — never on PRs or `dev` merges. On a
+`android_deploy_prod.yml`, skippable via `skip_ui_tests`) — never on PRs or `dev` merges. Before
+`ios_ui_tests.yml` reaches the default branch (`master`, per
+[wear-release-pipeline.md](feature-specs/wear-release-pipeline.md) F13), `ui_tests.yml` exposes a
+`test_suite: ios` dispatch bridge (`gh workflow run ui_tests.yml --ref <branch> -f test_suite=ios`)
+so `ios_ui_tests.yml` can be manually verified from `dev` or feature branches without triggering
+Android UI tests. On a
 `macos-26` runner with Xcode 26.6 and read-only Gradle/`~/.konan` caches, it:
 
 1. Verifies 21 fresh `IOS` device test binaries via

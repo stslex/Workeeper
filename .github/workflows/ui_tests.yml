@@ -23,12 +23,13 @@ on:
           - smoke
           - regression
           - all
+          - ios
   workflow_call:
     inputs:
       test_suite:
         type: string
         required: true
-        description: "smoke | regression | all"
+        description: "smoke | regression | all | ios"
       ref:
         type: string
         required: true
@@ -399,3 +400,12 @@ jobs:
             **/build/outputs/connected_android_test_additional_output/
           retention-days: 14
           if-no-files-found: ignore
+
+  # GUARD: allows manual workflow_dispatch of ios_ui_tests.yml before ios_ui_tests.yml reaches master (wear-release-pipeline.md F13).
+  ios-tests:
+    if: inputs.test_suite == 'ios'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios_ui_tests.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
