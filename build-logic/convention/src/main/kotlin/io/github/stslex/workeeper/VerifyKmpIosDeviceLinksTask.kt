@@ -55,7 +55,8 @@ abstract class VerifyKmpIosDeviceLinksTask : DefaultTask(), CiVerificationTask {
 
         val failures = mutableListOf<String>()
         for (rawRow in rowsRaw) {
-            val row = rawRow as? Map<*, *> ?: continue
+            val row = rawRow as? Map<*, *>
+                ?: throw GradleException("$path: expected JSON object entry in ${modelFile.get().asFile}")
             val module = row["module"] as? String ?: "<unknown>"
             val relPath = row["deviceBinary"] as? String
             if (relPath.isNullOrBlank()) {

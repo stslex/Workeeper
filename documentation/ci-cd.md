@@ -130,11 +130,10 @@ name and **runs** by execution. The two Wear flavors share test names, so on pul
 Heap, `forkEvery` and timeouts are unchanged.
 
 If `android-unit-tests` fails, `unit-test-failure-results` retains its JUnit XML and the Wear
-press gate's before/held PNGs. If `kmp-ios-kit-smoke` fails, `kmp-ios-kit-smoke-results` uploads
-the Native XML reports and install-epoch relaunch receipts (`if: always()`).
+press gate's before/held PNGs. `kmp-ios-kit-smoke` uploads `kmp-ios-native-results-<run_id>-<run_attempt>`
+with Native XML reports and install-epoch relaunch receipts under `if: always()`.
 
-Two steps run inside `.github/scripts/run_with_resource_samples.sh` (`Run Unit Tests` in
-`android-unit-tests`, and `Verify release bundles & identity` in `release-bundles`). The wrapper
+`android-unit-tests` wraps `Run Unit Tests` inside `.github/scripts/run_with_resource_samples.sh`. The wrapper
 writes a `[res]` sample block into the step log every 15 s (`uptime`, `free -m`, `vmstat`, `df -h /`,
 `du -sh /tmp` under a 5 s timeout, PSI metrics, and top eight RSS processes).
 
@@ -147,9 +146,9 @@ upload, so the one PR job that builds a phone release variant, `Release bundle i
 `uploadCrashlyticsMappingFileRelease` and proves the exclusion with a dry run on every run
 ([Bundle identity gate](#bundle-identity-gate)).
 
-Order is load-bearing twice over. `verifyPaparazziDebug` runs first so the goldens are compared
-against the tree as checked out, before any step could rewrite it. `:lint-rules:test` runs before
-`detekt`, since detekt is what consumes the jar those tests cover.
+`android-assembly-goldens` compares goldens against the tree as checked out (`verifyPaparazziDebug`
+after `assembleDebug` and `assembleDebugAndroidTest`), and `android-static-analysis` verifies
+the custom Detekt rules via both `detekt` (which depends on `:lint-rules`) and `:lint-rules:test`.
 
 Every repo-wide spelling above also covers the KMP-shaped `:core:ui:kit`, `:core:ui:navigation`,
 `:core:ui:mvi`, `:core:ui:start-mode`, `:core:ui:plan-editor`, `:feature:image-viewer`,
@@ -257,11 +256,8 @@ the self-test, runs the gate on both real AABs (the Wear gate runs even after th
 so one run reports both, but not when the bundle build failed), and runs the swap control: the Wear AAB checked with
 `--role phone` must exit 1 with G5 among the failures, so the control cannot pass on an identity
 mismatch alone. It is a job of its own because the phone release bundle compiles every module's
-release variant and the build job's worst green run took 47.1 of its 60 minutes. It uses no Gradle
-caching, neither `setup-java`'s nor the build cache: the repository's Actions cache is near its
-10 GB limit, and setup-gradle keys its Gradle User Home entry by job, so caching here would add a
-second entry beside the build job's on every `master` and `dev` push. Every run is therefore a
-clean, executed build, and `--no-build-cache` keeps it so if a cache is ever added back.
+release variant; to avoid adding a competing cache entry, it shares the Linux `build` Gradle
+cache key in `cache-read-only: true` mode with `--build-cache` (never writing cache entries).
 
 PR CI must not upload mapping files (F07 above). The phone release variant uploads its mapping
 unconditionally, so the job's task list carries `-x :app:store:uploadCrashlyticsMappingFileRelease`,
@@ -394,7 +390,7 @@ property of the workflow.
    `WorkeeperTests`/`WorkeeperUITests` identities + `recovery` sentinel, builds the Debug
    replacement fixture once (`WORKKEEPER_REPLACEMENT_FIXTURE=YES`), stops daemons, and validates all
    5 Phase 9 replacement/crash checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`).
-4. Retains `.xcresult` bundles and logs in `ios-ui-test-results` (`if: always()`).
+4. Retains `.xcresult` bundles and logs in `ios-ui-tests-<run_id>-<run_attempt>` (`if: always()`).
 
 ## UI test workflow
 
@@ -708,7 +704,7 @@ Generated at build time on CI (never committed):
 CI Gradle property overrides live under `.github/properties/`:
 
 - `gradle-ci.properties` is copied over `gradle.properties` on Linux jobs to tune memory and parallelism.
-- `gradle-macos-ci.properties` is copied over `gradle.properties` across all three `macos-26` producer jobs (`kmp-ios-simulator`, `kmp-ios-app`, `kmp-ios-device`) with `-Xmx3584m`, `-Xmx2g` Kotlin daemon, and `org.gradle.workers.max=2` to fit 7 GB runners while keeping identical `gradle.properties` hashes.
+- `gradle-macos-ci.properties` is copied over `gradle.properties` on the single `macos-26` job (`kmp-ios-kit-smoke`) and `ios_ui_tests.yml` with `-Xmx3584m`, `-Xmx2g` Kotlin daemon, and `org.gradle.workers.max=2` to fit 7 GB runners.
 - `gradle-convention-ci.properties` is copied over `build-logic/gradle.properties`.
 
 For local development, `keystore.properties` and the `google-services.json` files are not

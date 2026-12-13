@@ -58,7 +58,7 @@ The flow is designed for a single-developer project where reliability and recove
 **Branch protection — `master`:**
 - Only mergeable via PR.
 - Required PR source: branches matching `release/release-v.*` (enforced by `pr_guard.yml`).
-- Required status checks: `build`, `pr_guard`.
+- Required status checks: `Build and Unit Tests`, `KMP iOS kit smoke`, `Release bundle identity`, `pr_guard`.
 - Linear history: not required (we merge with merge commits).
 - `github-actions[bot]` needs bypass to merge release PRs (Settings → Branches → bypass list). Without this, `gh pr merge` from CI fails on protected master.
 
@@ -330,12 +330,13 @@ jobs:
     secrets: inherit
 
   ios_ui_tests:
-    needs: [guard, build]
+    needs: [ guard, build ]
     if: ${{ !inputs.skip_ui_tests }}
+    permissions:
+      contents: read
     uses: ./.github/workflows/ios_ui_tests.yml
     with:
       ref: ${{ needs.guard.outputs.sha }}
-    secrets: inherit
 
   deploy:
     needs: [guard, build, ui_tests, ios_ui_tests]
@@ -535,7 +536,7 @@ One-time configuration after the migration code lands.
 **Branch protection rules (Settings → Branches):**
 - `master`:
   - Require pull request before merging.
-  - Require status checks: `build`, `pr_guard`.
+  - Require status checks: `Build and Unit Tests`, `KMP iOS kit smoke`, `Release bundle identity`, `pr_guard`.
   - Restrict who can push: include `github-actions[bot]` in bypass list, or use a PAT with bypass rights stored as `PUSH_TOKEN`.
 - `dev`: no protection required.
 

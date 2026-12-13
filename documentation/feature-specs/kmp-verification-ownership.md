@@ -178,11 +178,9 @@ and this ownership map identify their current replacements.
 Run the included build checks, model checks and export from the repository root.
 
 ```bash
-G=(--rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain)
-./gradlew -p build-logic :convention:check "${G[@]}"
-./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel "${G[@]}"
-python3 -m unittest discover -s .github/scripts -p 'test_kmp_native_*.py'
-python3 -m unittest discover -s .github/scripts -p test_junit_identity.py
+./gradlew -p build-logic :convention:check -PciVerification=true --no-configuration-cache --console=plain
+./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true --console=plain
+python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 ```
 
 The export uses the independently reviewed [Native identity roster](../../gradle/kmp-native-identities.json).
