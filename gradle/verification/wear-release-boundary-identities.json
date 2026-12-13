@@ -1,0 +1,9 @@
+{
+  "app:wear": {
+    "io.github.stslex.workeeper.wear.runtime.ReleaseRuntimeBoundaryTest": [
+      "releaseRuntimeForwardsThePhoneChangeSignal()",
+      "releaseRejectsSyntheticEventsAndExcludesTheirSourceClass()",
+      "releaseTileDeclaresNoFreshnessInterval()"
+    ]
+  }
+}

@@ -4,6 +4,7 @@ import AppExt.findVersionInt
 import AppExt.libs
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import io.github.stslex.workeeper.CiVerificationConventionPlugin
+import io.github.stslex.workeeper.VerifyJUnitIdentitiesTask
 import io.github.stslex.workeeper.configureLintOptions
 import io.gitlab.arturbosch.detekt.extensions.DetektExtension
 import org.gradle.api.Plugin
@@ -48,6 +49,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             configureAndroidFactoryLookupGate(kmpExtension)
             if (path == ":core:ui:mvi") {
                 configureMviDetektScope(kmpExtension)
+                registerMviIdentityTasks()
             }
             configureKmpContractScope(kmpExtension)
             registerSourceOwnership(kmpExtension)
@@ -57,6 +59,28 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             if (path == ":app:common") {
                 rootProject.pluginManager.apply(KmpVerificationConventionPlugin::class.java)
             }
+        }
+    }
+
+    private fun Project.registerMviIdentityTasks() {
+        tasks.register("verifyMviHostIdentities", VerifyJUnitIdentitiesTask::class.java) {
+            group = "verification"
+            description = "Verifies exact MVI Android-host test identities."
+            gateName.set("MVI Android-host gate")
+            rosterFile.set(rootProject.layout.projectDirectory.file("gradle/verification/mvi-host-identities.json"))
+            rosterModule.set("core:ui:mvi")
+            resultDirectories.from(layout.buildDirectory.dir("test-results/testAndroidHostTest"))
+            dependsOn("testAndroidHostTest")
+        }
+        tasks.register("verifyMviDeviceIdentities", VerifyJUnitIdentitiesTask::class.java) {
+            group = "verification"
+            description = "Verifies exact MVI Android-device test identities."
+            gateName.set("MVI Android-device gate")
+            rosterFile.set(rootProject.layout.projectDirectory.file("gradle/verification/mvi-device-identities.json"))
+            rosterModule.set("core:ui:mvi")
+            resultDirectories.from(layout.buildDirectory.dir("outputs/androidTest-results/connected/androidMain"))
+            freshnessMarker.set(rootProject.layout.projectDirectory.file("build/kmp-verification/mvi-device-test-start"))
+            mustRunAfter("connectedAndroidDeviceTest")
         }
     }
 

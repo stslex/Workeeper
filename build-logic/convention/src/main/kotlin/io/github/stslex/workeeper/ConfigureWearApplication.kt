@@ -84,6 +84,18 @@ internal fun Project.configureWearApplication() {
         "androidx-wear-ongoing",
     )
     debugImplementation("androidx-compose-tooling", "androidx-wear-tiles-renderer")
+
+    tasks.register("verifyWearReleaseBoundaryIdentities", VerifyJUnitIdentitiesTask::class.java) {
+        group = "verification"
+        description = "Verifies exact Wear storeRelease runtime boundary test identities."
+        gateName.set("Wear release boundary gate")
+        rosterFile.set(
+            rootProject.layout.projectDirectory.file("gradle/verification/wear-release-boundary-identities.json"),
+        )
+        rosterModule.set("app:wear")
+        resultDirectories.from(layout.buildDirectory.dir("test-results/testStoreReleaseUnitTest"))
+        dependsOn(tasks.matching { it.name == "testStoreReleaseUnitTest" })
+    }
 }
 
 private fun wearVersionCode(tomlVersionCode: Int): Int {
