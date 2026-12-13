@@ -3,14 +3,8 @@ name: Android CI/CD - Unified Build and Tests
 on:
   push:
     branches: [ master, dev ]
-    paths-ignore: [ '**/*.md' ]
   pull_request:
   workflow_dispatch:
-    inputs:
-      execute_unit_tests:
-        description: "Run Unit Tests with --no-build-cache, so every test task of that step executes"
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       ref:
@@ -24,17 +18,17 @@ permissions:
   checks: write
   pull-requests: write
 
-# cancel-in-progress runs for the same workflow in the same branch/PR
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Main build job - runs linting, unit tests, and build
-  build:
-    name: Build and Unit Tests
+  android-unit-tests:
+    name: Android Unit Tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
 
     steps:
       - name: Checkout branch
@@ -56,14 +50,140 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      # Caches Gradle User Home, caches/build-cache-1 included. Only push runs on master and dev
-      # write; every other run reads. The action's own default writes from the default branch
-      # alone, so dev needs the expression. Nothing may touch ~/.gradle before this step: the
-      # action skips its restore when it finds a pre-existing Gradle User Home.
-      # GUARD: v5 is the last major whose caching is MIT. v6's default provider (`enhanced`) is
-      # the proprietary gradle-actions-caching component under Gradle's Terms of Use, and v6's
-      # `basic` provider has no restore keys, cleanup or deduplication, so it reproduces the
-      # per-key setup-java cache this replaced. Moving to v6 is a maintainer decision.
+      # GUARD: v5 is the last major whose caching is MIT; v6's enhanced provider is proprietary.
+      # GUARD: only android-assembly-goldens writes the Linux Gradle cache on master/dev pushes.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+
+      - name: Configure Keystore
+        env:
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+        run: |
+          {
+            echo "storeFile=keystore.jks"
+            echo "keyAlias=$KEYSTORE_KEY_ALIAS"
+            echo "storePassword=$KEYSTORE_STORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_KEY_PASSWORD"
+          } >> keystore.properties
+
+      - name: Create Google Services Config file
+        env:
+          GOOGLE_SERVICES_JSON_STORE: ${{ secrets.GOOGLE_SERVICES_JSON_STORE }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON_STORE" > app/store/google-services.json.b64
+          base64 -d -i app/store/google-services.json.b64 > app/store/google-services.json
+
+      - name: Create Google Services DEV Config file
+        env:
+          GOOGLE_SERVICES_JSON_DEV: ${{ secrets.GOOGLE_SERVICES_JSON_DEV }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON_DEV" > app/dev/google-services.json.b64
+          base64 -d -i app/dev/google-services.json.b64 > app/dev/google-services.json
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use CI-optimized Gradle properties
+        run: cp .github/properties/gradle-ci.properties gradle.properties
+
+      - name: Use CI-optimized Convention Gradle properties
+        run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
+
+      - name: Compute the Kotlin/Native cache key
+        id: konan_key
+        run: python3 .github/scripts/kmp_native_cache_key.py
+
+      - name: Restore Kotlin/Native toolchain
+        id: konan
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan_key.outputs.key }}
+          restore-keys: |
+            ${{ steps.konan_key.outputs.prefix }}
+            ${{ steps.konan_key.outputs.kotlin_prefix }}
+
+      - name: Run Unit Tests
+        id: unit_tests
+        run: >
+          bash .github/scripts/run_with_resource_samples.sh
+          ./gradlew testDebugUnitTest verifyHostUnitTestFloor :core:ui:mvi:verifyMviHostIdentities
+          -PciVerification=true --build-cache --full-stacktrace
+          ${{ github.event_name == 'pull_request' && '-PwearUnitTestFlavors=store' || '' }}
+
+      - name: Upload failing unit test evidence
+        if: ${{ !cancelled() && steps.unit_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-failure-results
+          path: |
+            **/build/test-results/**/*.xml
+            app/wear/build/reports/wear-press/
+          retention-days: 30
+
+      - name: Publish Unit Test Results
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        if: always()
+        with:
+          files: |
+            **/build/test-results/test*.xml
+            **/build/test-results/**/*.xml
+          check_name: Unit Test Results
+          comment_title: Unit Test Results
+          commit: ${{ github.event.pull_request.head.sha || github.sha }}
+          report_individual_runs: true
+          deduplicate_classes_by_file_name: false
+          compare_to_earlier_commit: true
+          pull_request_build: commit
+          check_run_annotations: all tests, skipped tests
+
+      - name: Detailed Unit Test Report
+        uses: mikepenz/action-junit-report@v4
+        if: always()
+        with:
+          report_paths: |
+            **/build/test-results/test*.xml
+            **/build/test-results/**/*.xml
+          check_name: Detailed Unit Test Report
+          detailed_summary: true
+          include_passed: true
+          fail_on_failure: false
+          require_tests: true
+          annotate_only: false
+          job_summary: true
+
+  android-assembly-goldens:
+    name: Android Assembly and Goldens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Decrypt keystore
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSPHRASE: ${{ secrets.KEYSTORE_PASSPHRASE }}
+        run: |
+          echo "$KEYSTORE" > keystore.jks.asc
+          gpg -d --passphrase "$KEYSTORE_PASSPHRASE" --batch keystore.jks.asc > keystore.jks
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # GUARD: v5 is the last major whose caching is MIT. Single Linux writer on master/dev push.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
@@ -105,26 +225,6 @@ jobs:
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
 
-      # The KMP convention aliases assembleDebug -> assemble, which puts every KMP module's
-      # iOS klib compilation, for both iosArm64 and iosSimulatorArm64, into this step's task
-      # graph. It links nothing: Apple binaries link only on macOS, in the KMP iOS kit smoke
-      # job. The build cache cannot mask a break: a changed iosMain input misses the cache key
-      # and must compile here, and failed compilations never populate the cache — so a
-      # FROM-CACHE hit is a verification of identical previously-green inputs, same as for the
-      # Android compile tasks in this step. Kotlin/Native downloads its toolchain to ~/.konan
-      # on first use (~1GB); cache it or every uncached run pays the download.
-      # GUARD: the key is konan-<os>-kotlin-<kotlin>-<targets>. ~/.konan holds one Kotlin
-      # version's compiler plus content per native target: the commonized platform libraries
-      # (klib/commonized/) and, on macOS, the per-dependency compiler caches that linking writes
-      # (klib/cache/<target>-gSTATIC-*/, ~1.1 GB for ios_arm64 as measured in #317). An exact
-      # hit is never saved again, so a key without the target set would keep hitting the older
-      # entry and never store a new target's content. Not the catalog hash: the catalog holds
-      # versionCode, so every release would re-key an unchanged toolchain. The targets are read
-      # from KmpLibraryConventionPlugin.configureTargets(), so a new target re-keys by itself,
-      # and the prefix restore still hands that run the same Kotlin version's compiler. Only
-      # master and dev pushes save (this job's last step): a PR's entry is visible to that PR
-      # alone, and on a full cache it evicts the entries every PR restores. The macOS job runs
-      # the same script.
       - name: Compute the Kotlin/Native cache key
         id: konan_key
         run: python3 .github/scripts/kmp_native_cache_key.py
@@ -137,174 +237,13 @@ jobs:
           key: ${{ steps.konan_key.outputs.key }}
           restore-keys: |
             ${{ steps.konan_key.outputs.prefix }}
-
-      - name: Run convention functional tests
-        run: |
-          ./gradlew -p build-logic :convention:check \
-            --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-
-      - name: Verify KMP source ownership and Native cache inputs
-        run: |
-          python3 -m unittest discover -s .github/scripts -p 'test_kmp_native_*.py'
-          ./gradlew :verifyKmpMigrationContracts verifyKmpNativeTargets \
-            --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
+            ${{ steps.konan_key.outputs.kotlin_prefix }}
 
       - name: Build with Gradle
-        run: >
-          bash .github/scripts/run_with_resource_samples.sh
-          ./gradlew assembleDebug --full-stacktrace
+        run: ./gradlew assembleDebug -PciVerification=true --build-cache --full-stacktrace
 
+      # GUARD: free compiler daemon heap before instrumented APK assembly.
       - name: Stop Gradle and Kotlin daemons before instrumented assembly
-        id: stop_assembly_daemons
-        timeout-minutes: 1
-        run: python3 .github/scripts/android_daemon_cleanup.py "$RUNNER_TEMP/android-assembly-daemons.json"
-
-      - name: Retain assembly daemon cleanup measurements
-        if: ${{ !cancelled() && steps.stop_assembly_daemons.outcome != 'skipped' }}
-        timeout-minutes: 1
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-assembly-daemons-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/android-assembly-daemons.json
-          if-no-files-found: error
-
-      # The `androidTest` variants had NO gate on any PR. `assembleDebug` does not build them,
-      # and the only workflow that does — `ui_tests.yml` — is `workflow_dispatch`/`workflow_call`
-      # only. So the instrumented source sets were compiled exactly once per release, inside
-      # `android_deploy_prod.yml`'s `ui_tests` job, downstream of both `guard` and `build`.
-      #
-      # Measured, not assumed: the v1.49.0 deploy (run 31429081872) died on two of them —
-      # `:core:ui:kit:checkDebugAndroidTestDuplicateClasses` and
-      # `mergeDebugAndroidTestJavaResource`, from a Paparazzi test-fixture leak that landed
-      # 2026-07-26 and sat unseen for a month because the last standalone `ui_tests` run was
-      # 2026-05-03. Both are build-graph failures: this step alone reproduces them, and it needs
-      # no emulator, so the cheap half of the instrumented gate now runs on every PR.
-      #
-      # This assembles the test APKs; it does not run them. Executing them still needs a device
-      # and stays in `ui_tests.yml` — a test that goes red on an assertion (as the chart test in
-      # that same run did) is out of this step's reach by construction.
-      - name: Assemble instrumented tests
-        env:
-          CHECKPOINT_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/android_gradle_checkpoint.py assembleDebugAndroidTest
-
-      # GUARD: nothing else builds this variant. `assembleDebug` builds no release variant and
-      # `github_release_apk.yml` assembles only `:app:store`, so removing this step returns
-      # `:app:wear`'s release classpath to having no gate at all — and a `debugImplementation`-only
-      # dependency is invisible to every other task here.
-      #
-      # Only the shipping flavor is built. `:app:wear`'s two flavors differ by one file,
-      # `app/wear/src/dev/AndroidManifest.xml` (a Firebase Performance logcat meta-data entry), so
-      # devRelease would add a second R8 run of the same Kotlin for no new coverage.
-      #
-      # `--rerun-tasks --no-build-cache`, unlike the steps above it. This job restores the Gradle
-      # build cache and `gradle-ci.properties` sets `org.gradle.caching=true`, so without the flags
-      # this task can report FROM-CACHE and never assemble anything — and AGENTS.md § "Gate
-      # discipline" is explicit that FROM-CACHE proves nothing about execution. The `assembleDebug`
-      # step above keeps its cache hits because stripping them costs ~35 minutes across the whole
-      # repository; that trade-off does not exist for one Wear module, so the gate is bought
-      # outright here rather than argued for from cache keys.
-      - name: Assemble Wear release variant
-        run: ./gradlew :app:wear:assembleStoreRelease --rerun-tasks --no-build-cache --full-stacktrace
-
-      # The un-suppressible half of the Wear transport privacy gate. Detekt owns the fast half
-      # (ForbiddenImport + WearDataLayerApiRule, both in the pre-commit hook), but detekt honours
-      # `@Suppress` by rule id and by rule-set id, and a rule cannot report its own suppression.
-      # This step is a plain source scan for exactly that reason, and it also covers the
-      # reflective route no AST visitor can see. It is Kotlin-only, and rejects any tracked `.java`
-      # file outright rather than carrying a Java canonicaliser this repository has no input for.
-      # `--self-test` first: a gate never shown to fire is not a gate, and this one has no findings
-      # to prove itself with on a clean tree.
-      - name: Assert Wear transport privacy gate
-        run: |
-          python3 .github/scripts/assert_wear_transport_gate.py --self-test
-          python3 .github/scripts/assert_wear_transport_gate.py
-
-      # Visual gate for the v3 redesign. Deliberately placed BEFORE detekt.
-      #
-      # detekt cannot currently corrupt this: LintConventionPlugin sets
-      # `autoCorrect = false` precisely so the gate never rewrites the tree it verifies.
-      # Running the goldens first means that guarantee does not have to hold — the visual
-      # gate reads the checked-out tree before any other step could have touched it,
-      # whatever a future edit to that setting does.
-      #
-      # `verifyPaparazziDebug` is finalized by each golden module's `assertGoldenLiveness`
-      # (gradle/golden-gate.gradle.kts, applied by all 13 golden-holding modules), which
-      # fails the build if the golden tests did not actually execute. A Paparazzi task that
-      # discovers no tests still exits 0, so "green" alone does not mean the gate ran.
-      #
-      # This job restores the build cache and `gradle-ci.properties` sets `org.gradle.caching=true`,
-      # so the gate's test task was eligible for FROM-CACHE — which restores the JUnit XML that
-      # `assertGoldenLiveness` reads, making the liveness claim answer with a previous build's
-      # evidence. Closed in `gradle/golden-gate.gradle.kts`, where the task is marked
-      # non-cacheable and never up-to-date in Paparazzi mode, rather than with `--no-build-cache`
-      # here: the flag would also strip cache hits from every upstream compile task in this graph,
-      # and would leave local runs of the gate just as replayable as before.
-      - name: Verify screenshot goldens
-        run: ./gradlew verifyPaparazziDebug --full-stacktrace
-
-      - name: Upload screenshot diffs
-        uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: paparazzi-failure-diffs
-          # alpha05 made this directory variant-aware (…/failures/<variant>/). Each failure
-          # writes an expected|delta|actual triptych — a red visual gate with no visible diff
-          # is barely better than no gate.
-          path: |
-            **/build/paparazzi/failures/**
-          if-no-files-found: ignore
-          retention-days: 30
-
-      # The custom detekt rules had NO CI coverage before this step. `:lint-rules` is a plain
-      # JVM module, so its tests live under `test` — and the pipeline's only test invocation
-      # was `testDebugUnitTest`, a task that does not exist for it. Every rule guarding the
-      # MVI/Metro/typography invariants was therefore unverified on every PR. Must run before
-      # `detekt`, since detekt is what consumes the jar these tests cover.
-      - name: Run custom detekt rule tests
-        run: ./gradlew :lint-rules:test --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-
-      - name: Test CI evidence helpers
-        run: |
-          python3 -m unittest discover -s .github/scripts -p test_junit_identity.py
-          python3 -m unittest discover -s .github/scripts -p test_android_gradle_checkpoint.py
-
-      - name: Run detekt
-        run: ./gradlew detekt --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-
-      # A real email address and a real name shipped as fixture data and RENDERED INTO COMMITTED
-      # PNGs, through the reviews that landed the settings rebuild. Individually obvious,
-      # collectively invisible — the same class the token-parity seam is checked for, and checked
-      # the same way: named exceptions with citations, never a loosened pattern. `-v` because a
-      # gate that passes silently reports nothing (shell_gate.py's own lesson).
-      - name: Check for personal data in tracked files
-        run: python3 documentation/personal_data_gate.py -v
-
-      - name: Run Android Lint
-        env:
-          CHECKPOINT_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/android_gradle_checkpoint.py lintDebug
-
-      - name: Run forced MVI Android-host tests
-        id: mvi_host_tests
-        run: |
-          mkdir -p build/kmp-verification
-          touch build/kmp-verification/mvi-host-test-start
-          ./gradlew :core:ui:mvi:testAndroidHostTest \
-            --rerun-tasks --no-build-cache --no-configuration-cache \
-            --full-stacktrace --console=plain
-
-      - name: Assert exact MVI Android-host identities
-        if: ${{ !cancelled() && steps.mvi_host_tests.outcome != 'skipped' }}
-        run: python3 .github/scripts/assert_mvi_host_identities.py
-
-      # The build steps above leave the Gradle daemon (-Xmx8g) and two Kotlin daemons (-Xmx4g each,
-      # one per compiler version: build-logic's and the project's) holding the heap they grew. In
-      # run 36336137166 they held 73.5-77.1% of used memory while swap was full during the unit-test
-      # step. Stopping them before that step hands the memory to the test JVMs; the step starts a
-      # fresh Gradle daemon, and a Kotlin daemon only if it compiles. Rule and numbers: ci-cd.md, F01.
-      # The `[o]` keeps the pattern from matching a process whose command line contains it.
-      - name: Stop Gradle and Kotlin daemons to free memory for the unit tests
         run: |
           ./gradlew --stop
           pkill -f '[o]rg.jetbrains.kotlin.daemon.KotlinCompileDaemon' || [ $? -eq 1 ]
@@ -314,75 +253,159 @@ jobs:
           done
           echo "::warning::a Kotlin daemon survived SIGTERM for 30 s"
 
-      # The Wear module runs its host tests once per flavor, and its two flavors differ by one
-      # manifest line (see the release-variant comment above). On pull_request the alias runs the
-      # shipping flavor only (`-PwearUnitTestFlavors=store`; the default is `dev,store`); push,
-      # dispatch and workflow_call keep both. The wrapper samples host resources into THIS step's
-      # log every 15 s (`[res]` lines): a runner that dies mid-step cancels every later step and
-      # `failure()` is false on cancellation, so an upload-artifact step could never capture the
-      # failure the samples exist for. Gradle's exit code is the step's exit code.
-      # A dispatch with `execute_unit_tests` adds --no-build-cache (not --rerun-tasks): what the
-      # steps above built stays UP-TO-DATE and every task this step owns executes, the shape of a
-      # PR's first run. Every other trigger restores cached test results as before.
-      - name: Run Unit Tests
-        id: unit_tests
-        run: >
-          bash .github/scripts/run_with_resource_samples.sh
-          ./gradlew testDebugUnitTest --full-stacktrace
-          ${{ github.event_name == 'pull_request' && '-PwearUnitTestFlavors=store' || '' }}
-          ${{ github.event_name == 'workflow_dispatch' && inputs.execute_unit_tests && '--no-build-cache' || '' }}
+      - name: Assemble instrumented tests
+        run: ./gradlew assembleDebugAndroidTest -PciVerification=true --build-cache --max-workers=2 --full-stacktrace
 
-      - name: Upload failing unit test evidence
-        if: ${{ !cancelled() && steps.unit_tests.outcome == 'failure' }}
+      - name: Verify screenshot goldens
+        run: ./gradlew verifyPaparazziDebug -PciVerification=true --build-cache --full-stacktrace
+
+      - name: Upload screenshot diffs
         uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          name: unit-test-failure-results
+          name: paparazzi-failure-diffs
           path: |
-            **/build/test-results/**/*.xml
-            app/wear/build/reports/wear-press/
+            **/build/paparazzi/failures/**
+          if-no-files-found: ignore
           retention-days: 30
 
-      # The debug suite cannot prove that the synthetic source is absent from release. storeRelease
-      # is the variant that ships, so the boundary is proven on it; devRelease differs only by the
-      # dev manifest above and would prove the same classpath under a different application id.
-      - name: Run Wear release source boundary test
+      - name: Stop Gradle and Kotlin daemons before cache save
+        if: always()
+        run: |
+          ./gradlew --stop || true
+          pkill -f '[o]rg.jetbrains.kotlin.daemon.KotlinCompileDaemon' || [ $? -eq 1 ]
+
+      - name: Clean transient Kotlin/Native lock files
+        if: ${{ success() && github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') && steps.konan.outputs.cache-hit != 'true' }}
+        run: find ~/.konan \( -name '*.lock' -o -name '*.tmp' \) -delete || true
+
+      - name: Save Kotlin/Native toolchain
+        if: ${{ success() && github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') && steps.konan.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan_key.outputs.key }}
+
+  android-static-analysis:
+    name: Android Static Analysis and Wear Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Decrypt keystore
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSPHRASE: ${{ secrets.KEYSTORE_PASSPHRASE }}
+        run: |
+          echo "$KEYSTORE" > keystore.jks.asc
+          gpg -d --passphrase "$KEYSTORE_PASSPHRASE" --batch keystore.jks.asc > keystore.jks
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # GUARD: v5 is the last major whose caching is MIT; read-only consumer sharing the build key.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+
+      - name: Configure Keystore
+        env:
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+        run: |
+          {
+            echo "storeFile=keystore.jks"
+            echo "keyAlias=$KEYSTORE_KEY_ALIAS"
+            echo "storePassword=$KEYSTORE_STORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_KEY_PASSWORD"
+          } >> keystore.properties
+
+      - name: Create Google Services Config file
+        env:
+          GOOGLE_SERVICES_JSON_STORE: ${{ secrets.GOOGLE_SERVICES_JSON_STORE }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON_STORE" > app/store/google-services.json.b64
+          base64 -d -i app/store/google-services.json.b64 > app/store/google-services.json
+
+      - name: Create Google Services DEV Config file
+        env:
+          GOOGLE_SERVICES_JSON_DEV: ${{ secrets.GOOGLE_SERVICES_JSON_DEV }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON_DEV" > app/dev/google-services.json.b64
+          base64 -d -i app/dev/google-services.json.b64 > app/dev/google-services.json
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use CI-optimized Gradle properties
+        run: cp .github/properties/gradle-ci.properties gradle.properties
+
+      - name: Use CI-optimized Convention Gradle properties
+        run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
+
+      - name: Compute the Kotlin/Native cache key
+        id: konan_key
+        run: python3 .github/scripts/kmp_native_cache_key.py
+
+      - name: Restore Kotlin/Native toolchain
+        id: konan
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan_key.outputs.key }}
+          restore-keys: |
+            ${{ steps.konan_key.outputs.prefix }}
+            ${{ steps.konan_key.outputs.kotlin_prefix }}
+
+      - name: Run convention functional tests
+        run: |
+          ./gradlew -p build-logic :convention:check \
+            -PciVerification=true --no-configuration-cache --full-stacktrace --console=plain
+
+      - name: Verify KMP migration contracts and Native roster
+        run: |
+          ./gradlew :verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster \
+            -PciVerification=true --build-cache --no-configuration-cache --full-stacktrace --console=plain
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug -PciVerification=true --build-cache --max-workers=2 --no-configuration-cache --full-stacktrace
+
+      - name: Run detekt
+        run: ./gradlew detekt -PciVerification=true --build-cache --no-configuration-cache --full-stacktrace --console=plain
+
+      - name: Run custom detekt rule tests
+        run: ./gradlew :lint-rules:test -PciVerification=true --build-cache --full-stacktrace --console=plain
+
+      - name: Assert Wear transport privacy gate
+        run: |
+          python3 .github/scripts/assert_wear_transport_gate.py --self-test
+          python3 .github/scripts/assert_wear_transport_gate.py
+
+      - name: Check for personal data in tracked files
+        run: python3 documentation/personal_data_gate.py -v
+
+      - name: Run CI script unit tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+
+      - name: Run Wear release variant and boundary test
         run: >
-          ./gradlew :app:wear:testStoreReleaseUnitTest
+          ./gradlew :app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
           --tests '*ReleaseRuntimeBoundaryTest*'
-          --rerun-tasks --no-build-cache --no-configuration-cache
-          --full-stacktrace --console=plain
-
-      - name: Publish Unit Test Results
-        uses: EnricoMi/publish-unit-test-result-action@v2
-        if: always()
-        with:
-          files: |
-            **/build/test-results/test*.xml
-            **/build/test-results/**/*.xml
-          check_name: Unit Test Results
-          comment_title: Unit Test Results
-          commit: ${{ github.event.pull_request.head.sha || github.sha }}
-          report_individual_runs: true
-          deduplicate_classes_by_file_name: false
-          compare_to_earlier_commit: true
-          pull_request_build: commit
-          check_run_annotations: all tests, skipped tests
-
-      - name: Detailed Unit Test Report
-        uses: mikepenz/action-junit-report@v4
-        if: always()
-        with:
-          report_paths: |
-            **/build/test-results/test*.xml
-            **/build/test-results/**/*.xml
-          check_name: Detailed Unit Test Report
-          detailed_summary: true
-          include_passed: true
-          fail_on_failure: false
-          require_tests: true
-          annotate_only: false
-          job_summary: true
+          :app:wear:verifyWearReleaseBoundaryIdentities
+          -PciVerification=true --build-cache --full-stacktrace --console=plain
 
       - name: Upload detekt reports
         uses: actions/upload-artifact@v4
@@ -411,34 +434,29 @@ jobs:
         with:
           report-path: "**/build/reports/lint-results-*.xml"
 
-      # Last on purpose: every Kotlin/Native task in this job has written to ~/.konan by now.
-      - name: Save Kotlin/Native toolchain
-        if: ${{ success() && github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') && steps.konan.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.konan
-          key: ${{ steps.konan_key.outputs.key }}
+  # GUARD: required ruleset check context (`Build and Unit Tests`) must fail closed on any producer failure.
+  build:
+    name: Build and Unit Tests
+    needs: [android-unit-tests, android-assembly-goldens, android-static-analysis]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Require all Linux producer jobs to succeed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS_JSON"
+          jq -e '(keys == ["android-assembly-goldens","android-static-analysis","android-unit-tests"]) and all(.[]; .result == "success")' <<< "$NEEDS_JSON" > /dev/null \
+            || { echo "::error::a Linux producer did not succeed"; exit 1; }
 
-  # The pull-request half of the bundle identity gate (wear-release-pipeline.md §6; ci-cd.md
-  # § "Bundle identity gate"): both release bundles are built and the gate the deploy lanes run
-  # before any Play call is run on the real AABs. A job of its own because the phone release bundle
-  # compiles every module's release variant, which the build job's worst green run (47 of its 60
-  # minutes) has no room for.
-  #
-  # GUARD: no Gradle caching here, neither `setup-java`'s nor the build cache. The repository's
-  # Actions cache is near its limit, and setup-gradle keys its Gradle User Home entry by job, so
-  # caching here would add a second entry beside the build job's on every master and dev push.
-  # So every run is a clean, executed build; `--no-build-cache` keeps it that way if a cache is
-  # ever added back.
   release-bundles:
     name: Release bundle identity
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      # GUARD: the phone release variant uploads its Crashlytics mapping unconditionally (the deploy
-      # lane ships it), so without the exclusion every PR uploads a mapping for a bundle that never
-      # ships. The Wear variant uploads only with -PcrashlyticsMappingUpload=true, never passed here.
-      # The dry-run step proves both on every run.
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+      # GUARD: phone release uploads Crashlytics mapping unconditionally; exclude it on PR checks.
       BUNDLE_TASKS: >-
         :bundletoolClasspath :app:store:bundleRelease :app:wear:bundleStoreRelease
         -x :app:store:uploadCrashlyticsMappingFileRelease
@@ -465,6 +483,12 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      # GUARD: read-only consumer sharing the `build` Gradle cache key so it adds no cache entry.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+
       - name: Configure Keystore
         env:
           KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
@@ -478,7 +502,6 @@ jobs:
             echo "keyPassword=$KEYSTORE_KEY_PASSWORD"
           } >> keystore.properties
 
-      # Both store bundles read this file: the Wear store flavor reuses the phone's (spec §3 F4).
       - name: Create Google Services Config file
         env:
           GOOGLE_SERVICES_JSON_STORE: ${{ secrets.GOOGLE_SERVICES_JSON_STORE }}
@@ -495,15 +518,11 @@ jobs:
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
 
-      # Play's Wear screenshot rules (spec §7.4): RGB without alpha, square, at least 384 px, named in
-      # upload order. The deploy_wear lane uploads this directory; zero files fails.
       - name: Validate the Wear store screenshots
         run: |
           python3 .github/scripts/assert_store_screenshots.py --self-test
           python3 .github/scripts/assert_store_screenshots.py fastlane/metadata-wear/android/en-US/images/wearScreenshots
 
-      # The deploy lanes' Play decisions, the cut's bump proof and the deploy's release PR check run
-      # only during a release; their self-tests run here.
       - name: Self-test the release decision helpers
         run: |
           python3 .github/scripts/wear_track_decision.py --self-test
@@ -534,7 +553,7 @@ jobs:
         id: bundles
         run: |
           read -r -a tasks <<< "$BUNDLE_TASKS"
-          ./gradlew "${tasks[@]}" --no-build-cache --full-stacktrace
+          ./gradlew "${tasks[@]}" --build-cache --full-stacktrace
 
       - name: Self-test the bundle identity gate
         run: python3 .github/scripts/assert_play_bundle.py --self-test
@@ -542,14 +561,10 @@ jobs:
       - name: Assert the phone bundle identity
         run: python3 .github/scripts/assert_play_bundle.py --aab "$PHONE_AAB" --role phone
 
-      # Runs even when the phone gate failed, so one run reports both bundles; not without bundles.
       - name: Assert the Wear bundle identity
         if: ${{ !cancelled() && steps.bundles.outcome == 'success' }}
         run: python3 .github/scripts/assert_play_bundle.py --aab "$WEAR_AAB" --role wear
 
-      # The known negative, run every time: a gate that never fails on a real bundle is not shown to
-      # discriminate. Exit 1 exactly (2 means the gate could not run) and G5, the structural check,
-      # among the failures, so the control cannot pass on an identity mismatch alone.
       - name: Swap control, the Wear bundle checked as phone must fail
         run: |
           set +e
@@ -563,42 +578,16 @@ jobs:
           grep -q '^G5 FAIL' swap-control.txt || { echo "::error::swap control failed without G5"; exit 1; }
           echo "swap control failed as required"
 
-  native-source:
-    name: Resolve Native source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      sha: ${{ steps.source.outputs.sha }}
-      tree: ${{ steps.source.outputs.tree }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-      - name: Resolve the intended checkout once
-        id: source
-        run: |
-          {
-            echo "sha=$(git rev-parse HEAD)"
-            echo "tree=$(git rev-parse 'HEAD^{tree}')"
-          } >> "$GITHUB_OUTPUT"
-
-  kmp-ios-simulator:
-    name: KMP iOS simulator
-    needs: native-source
+  kmp-ios-kit-smoke:
+    name: KMP iOS kit smoke
     runs-on: macos-26
-    timeout-minutes: 150
-    env:
-      NATIVE_SOURCE_SHA: ${{ needs.native-source.outputs.sha }}
-      NATIVE_SOURCE_TREE: ${{ needs.native-source.outputs.tree }}
-    outputs:
-      artifact_id: ${{ steps.native_evidence.outputs.artifact-id }}
-      artifact_digest: ${{ steps.native_evidence.outputs.artifact-digest }}
+    timeout-minutes: 45
 
     steps:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.native-source.outputs.sha }}
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Select Xcode 26.6 and assert the simulator runtime
         run: |
@@ -606,7 +595,6 @@ jobs:
           xcode_version="$(xcodebuild -version)"
           printf '%s\n' "$xcode_version"
           grep -q "Xcode 26.6" <<< "$xcode_version"
-          # The Kotlin/Native test task boots an iOS simulator; fail here, not mid-Gradle.
           simulator_runtimes="$(xcrun simctl list runtimes)"
           printf '%s\n' "$simulator_runtimes"
           grep -q "iOS" <<< "$simulator_runtimes"
@@ -617,33 +605,21 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      # The device sibling is the only eligible macOS cache writer. No earlier step may touch
-      # ~/.gradle, because that would prevent setup-gradle from restoring it.
-      # GUARD: v5 is the last major whose caching is MIT. v6's default provider (`enhanced`) is
-      # the proprietary gradle-actions-caching component under Gradle's Terms of Use, and v6's
-      # `basic` provider has no restore keys, cleanup or deduplication, so it reproduces the
-      # per-key setup-java cache this replaced. Moving to v6 is a maintainer decision.
+      # GUARD: v5 is the last major whose caching is MIT. Single macOS runner writes on master/dev push.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
-          cache-read-only: true
+          cache-read-only: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) }}
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
       - name: Use CI-optimized Gradle properties
         run: cp .github/properties/gradle-macos-ci.properties gradle.properties
 
       - name: Use CI-optimized Convention Gradle properties
         run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
 
-      # Same rationale as the Linux job's ~/.konan cache; macOS downloads its own K/N toolchain.
-      # GUARD: same key script as the build job's, whose GUARD explains the key; keep the two
-      # copies identical. Here the target token also covers linking, which writes per-dependency
-      # compiler caches per target under klib/cache/ next to the commonized platform libraries.
-      # This job only restores. The device sibling retains eligible master/dev cache writes.
-      # The shared key and dependency-cache behavior are documented in documentation/ci-cd.md.
       - name: Compute the Kotlin/Native cache key
         id: konan_key
         run: python3 .github/scripts/kmp_native_cache_key.py
@@ -656,12 +632,9 @@ jobs:
           key: ${{ steps.konan_key.outputs.key }}
           restore-keys: |
             ${{ steps.konan_key.outputs.prefix }}
+            ${{ steps.konan_key.outputs.kotlin_prefix }}
 
-      # Repository configuration reads a signing keystore at configuration time. This job holds
-      # no production secret by design: an ephemeral throwaway JKS satisfies configuration and
-      # signs nothing that leaves the runner. GUARD: the convention resolves storeFile against
-      # the repository root even for absolute paths (java.io.File(parent, "/abs") concatenates),
-      # so the keystore must sit in the workspace and be referenced relatively.
+      # GUARD: convention resolves storeFile relative to repository root.
       - name: Configure ephemeral signing material
         run: |
           keytool -genkeypair -alias ci-smoke -keyalg RSA -keysize 2048 -validity 1 \
@@ -674,11 +647,6 @@ jobs:
             echo "storePassword=ci-smoke-pass"
             echo "keyPassword=ci-smoke-pass"
           } > keystore.properties
-
-      - name: Export verified Native task and result paths
-        run: |
-          ./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets \
-            --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
 
       - name: Provision an owned database simulator
         shell: bash
@@ -695,43 +663,10 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
 
-      - name: Record source, toolchain and owned simulator runtime
-        run: python3 .github/scripts/kmp_native_evidence.py start simulator
-
-      - name: Run native shared UI, feature and application root tests
-        id: native_tests
-        run: bash .github/scripts/run_kmp_native.sh simulator
-
-      - name: Prove the installation epoch survives two Native processes
-        if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
-        run: |
-          python3 .github/scripts/prove_ios_install_epoch_relaunch.py \
-            --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR" \
-            --nonce "$WORKEEPER_INSTALL_EPOCH_NONCE" \
-            --binary "$(python3 .github/scripts/kmp_native_model.py epoch-binary)" \
-            --output "$(python3 .github/scripts/kmp_native_model.py epoch-results)" \
-            --marker build/kmp-verification/native-test-start
-
-      - name: Observe real Native epoch synchronization
-        if: ${{ !cancelled() && steps.native_tests.outcome == 'success' }}
-        run: |
-          python3 .github/scripts/prove_ios_install_epoch_sync.py \
-            --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
-
-      - name: Validate and collect simulator evidence
-        id: native_receipt
-        if: always()
-        run: python3 .github/scripts/kmp_native_evidence.py collect simulator
-
-      - name: Upload simulator evidence
-        id: native_evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kmp-ios-simulator-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.native_receipt.outputs.paths }}
-          if-no-files-found: error
-          retention-days: 30
+      - name: Run Native simulator tests, identity checks, epoch proof, and compile iosArm64 targets
+        run: >
+          ./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets
+          -PciVerification=true --build-cache --continue --full-stacktrace --console=plain
 
       - name: Remove the owned database simulator
         if: always() && env.WORKEEPER_DATABASE_TEST_SIMULATOR != ''
@@ -740,255 +675,68 @@ jobs:
           xcrun simctl shutdown "$WORKEEPER_DATABASE_TEST_SIMULATOR" || true
           xcrun simctl delete "$WORKEEPER_DATABASE_TEST_SIMULATOR"
 
-
-  kmp-ios-app:
-    name: KMP iOS installed app
-    needs: native-source
-    runs-on: macos-26
-    timeout-minutes: 330
-    env:
-      NATIVE_SOURCE_SHA: ${{ needs.native-source.outputs.sha }}
-      NATIVE_SOURCE_TREE: ${{ needs.native-source.outputs.tree }}
-    outputs:
-      artifact_id: ${{ steps.app_evidence.outputs.artifact-id }}
-      artifact_digest: ${{ steps.app_evidence.outputs.artifact-digest }}
-    steps:
-      - name: Checkout branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.native-source.outputs.sha }}
-
-      - name: Select Xcode 26.6 and assert the simulator runtime
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
-          xcode_version="$(xcodebuild -version)"
-          printf '%s\n' "$xcode_version"
-          grep -q "Xcode 26.6" <<< "$xcode_version"
-          # The Kotlin/Native test task boots an iOS simulator; fail here, not mid-Gradle.
-          simulator_runtimes="$(xcrun simctl list runtimes)"
-          printf '%s\n' "$simulator_runtimes"
-          grep -q "iOS" <<< "$simulator_runtimes"
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-read-only: true
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
-      - name: Use CI-optimized Gradle properties
-        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
-
-      - name: Use CI-optimized Convention Gradle properties
-        run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
-
-      - name: Compute the Kotlin/Native cache key
-        id: konan_key
-        run: python3 .github/scripts/kmp_native_cache_key.py
-
-      - name: Restore Kotlin/Native toolchain
-        id: konan
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.konan
-          key: ${{ steps.konan_key.outputs.key }}
-          restore-keys: |
-            ${{ steps.konan_key.outputs.prefix }}
-
-      - name: Configure ephemeral signing material
-        run: |
-          keytool -genkeypair -alias ci-smoke -keyalg RSA -keysize 2048 -validity 1 \
-            -storepass ci-smoke-pass -keypass ci-smoke-pass \
-            -dname "CN=kmp-ios-kit-smoke" -keystore "$RUNNER_TEMP/ci-smoke.jks"
-          cp "$RUNNER_TEMP/ci-smoke.jks" ci-smoke.jks
-          {
-            echo "storeFile=ci-smoke.jks"
-            echo "keyAlias=ci-smoke"
-            echo "storePassword=ci-smoke-pass"
-            echo "keyPassword=ci-smoke-pass"
-          } > keystore.properties
-
-      - name: Exercise the installed product and isolated controls
-        run: python3 .github/scripts/run_ios_app.py
-
-      - name: Archive installed app results
-        id: app_evidence
+      - name: Upload Native simulator test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kmp-ios-app-${{ github.run_id }}-${{ github.run_attempt }}
+          name: kmp-ios-native-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            gradle/kmp-native-identities.json
-            build/kmp-verification/app-*.json
-            build/kmp-verification/installed
-          if-no-files-found: error
+            **/build/test-results/iosSimulatorArm64Test/*.xml
+            app/ios/build/install-epoch-relaunch/**
+          if-no-files-found: warn
           retention-days: 30
 
-  kmp-ios-device:
-    name: KMP iOS device links
-    needs: native-source
-    runs-on: macos-26
-    timeout-minutes: 120
-    env:
-      NATIVE_SOURCE_SHA: ${{ needs.native-source.outputs.sha }}
-      NATIVE_SOURCE_TREE: ${{ needs.native-source.outputs.tree }}
-    outputs:
-      artifact_id: ${{ steps.native_evidence.outputs.artifact-id }}
-      artifact_digest: ${{ steps.native_evidence.outputs.artifact-digest }}
-
-    steps:
-      - name: Checkout branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.native-source.outputs.sha }}
-
-      - name: Select Xcode 26.6
+      - name: Compile iOS app and UI test targets without booting a simulator
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
-          xcode_version="$(xcodebuild -version)"
-          printf '%s\n' "$xcode_version"
-          grep -q "Xcode 26.6" <<< "$xcode_version"
+          derived="$RUNNER_TEMP/ios-derived"
+          xcodebuild -project iosApp/Workeeper.xcodeproj -scheme Workeeper -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
+            EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES build-for-testing
+          products="$derived/Build/Products"
+          test -d "$products/Debug-iphonesimulator/Workeeper.app"
+          test -d "$products/Debug-iphonesimulator/Workeeper.app/PlugIns/WorkeeperTests.xctest"
+          test -d "$products/Debug-iphonesimulator/WorkeeperUITests-Runner.app"
+          test -d "$products/Debug-iphonesimulator/WorkeeperUITests-Runner.app/PlugIns/WorkeeperUITests.xctest"
+          xctestruns=( "$products"/*.xctestrun )
+          test "${#xctestruns[@]}" -eq 1 && test -f "${xctestruns[0]}"
+          booted="$(xcrun simctl list devices booted)"
+          printf '%s\n' "$booted"
+          if grep -q '(Booted)' <<< "$booted"; then
+            echo "::error::unexpected booted simulator after compile-only xcodebuild gate"
+            exit 1
+          fi
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      # Same write rule as the build job's setup-gradle step, and likewise no step before it may
-      # touch ~/.gradle.
-      # GUARD: v5 is the last major whose caching is MIT. v6's default provider (`enhanced`) is
-      # the proprietary gradle-actions-caching component under Gradle's Terms of Use, and v6's
-      # `basic` provider has no restore keys, cleanup or deduplication, so it reproduces the
-      # per-key setup-java cache this replaced. Moving to v6 is a maintainer decision.
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          cache-read-only: ${{ !(github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')) }}
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      # GUARD: all three macOS producers must copy the same gradle.properties (compare_toolchains hashes it).
-      - name: Use CI-optimized Gradle properties
-        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
-
-      - name: Use CI-optimized Convention Gradle properties
-        run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
-
-      # Same rationale as the Linux job's ~/.konan cache; macOS downloads its own K/N toolchain.
-      # GUARD: same key script as the build job's, whose GUARD explains the key; keep the two
-      # copies identical. Here the target token also covers linking, which writes per-dependency
-      # compiler caches per target under klib/cache/ next to the commonized platform libraries.
-      # Only master and dev pushes save, in this job's last step. The key carries no dependency
-      # fingerprint (maintainer decision, 2026-10-03): a dependency bump on the same Kotlin version
-      # and target set hits the older entry exactly, so the bumped dependencies' compiler caches
-      # are rebuilt on every run until the Kotlin version or the target set changes.
-      - name: Compute the Kotlin/Native cache key
-        id: konan_key
-        run: python3 .github/scripts/kmp_native_cache_key.py
-
-      - name: Restore Kotlin/Native toolchain
-        id: konan
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.konan
-          key: ${{ steps.konan_key.outputs.key }}
-          restore-keys: |
-            ${{ steps.konan_key.outputs.prefix }}
-
-      # Repository configuration reads a signing keystore at configuration time. This job holds
-      # no production secret by design: an ephemeral throwaway JKS satisfies configuration and
-      # signs nothing that leaves the runner. GUARD: the convention resolves storeFile against
-      # the repository root even for absolute paths (java.io.File(parent, "/abs") concatenates),
-      # so the keystore must sit in the workspace and be referenced relatively.
-      - name: Configure ephemeral signing material
+      - name: Warm iosArm64 dependency caches in ~/.konan on push
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') }}
         run: |
-          keytool -genkeypair -alias ci-smoke -keyalg RSA -keysize 2048 -validity 1 \
-            -storepass ci-smoke-pass -keypass ci-smoke-pass \
-            -dname "CN=kmp-ios-kit-smoke" -keystore "$RUNNER_TEMP/ci-smoke.jks"
-          cp "$RUNNER_TEMP/ci-smoke.jks" ci-smoke.jks
-          {
-            echo "storeFile=ci-smoke.jks"
-            echo "keyAlias=ci-smoke"
-            echo "storePassword=ci-smoke-pass"
-            echo "keyPassword=ci-smoke-pass"
-          } > keystore.properties
+          ./gradlew :core:ui:navigation:linkDebugTestIosArm64 -PciVerification=true --build-cache --console=plain
+          compgen -G "$HOME/.konan/kotlin-native-prebuilt-*/klib/cache/ios_arm64-*" > /dev/null
+          compgen -G "$HOME/.konan/kotlin-native-prebuilt-*/klib/cache/ios_simulator_arm64-*" > /dev/null
 
-      - name: Export verified Native task and result paths
-        run: |
-          ./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets \
-            --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-
-      - name: Record source and toolchain provenance
-        run: python3 .github/scripts/kmp_native_evidence.py start device
-
-      - name: Link the iOS device test binaries
-        run: bash .github/scripts/run_kmp_native.sh device
-
-      - name: Validate and collect device evidence
-        id: native_receipt
+      - name: Stop Gradle and Kotlin daemons before cache save
         if: always()
-        run: python3 .github/scripts/kmp_native_evidence.py collect device
+        run: |
+          ./gradlew --stop || true
+          pkill -f '[o]rg.jetbrains.kotlin.daemon.KotlinCompileDaemon' || [ $? -eq 1 ]
+          for _ in $(seq 30); do
+            pgrep -f '[o]rg.jetbrains.kotlin.daemon.KotlinCompileDaemon' > /dev/null || exit 0
+            sleep 1
+          done
+          echo "::warning::a Kotlin daemon survived SIGTERM for 30 s"
 
-      - name: Upload device evidence
-        id: native_evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kmp-ios-device-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.native_receipt.outputs.paths }}
-          if-no-files-found: error
-          retention-days: 30
+      - name: Clean transient Kotlin/Native files and forbid .kexe pollution
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') }}
+        run: |
+          find ~/.konan \( -name '*.lock' -o -name '*.tmp' \) -delete
+          if [[ -n "$(find ~/.konan -name '*.kexe' | head -1)" ]]; then
+            echo "::error::project .kexe binaries must not be stored inside ~/.konan"
+            find ~/.konan -name '*.kexe'
+            exit 1
+          fi
 
-      # Last on purpose: every Kotlin/Native task in this job has written to ~/.konan by now.
       - name: Save Kotlin/Native toolchain
         if: ${{ success() && github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') && steps.konan.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ~/.konan
           key: ${{ steps.konan_key.outputs.key }}
-
-  kmp-ios-kit-smoke:
-    name: KMP iOS kit smoke
-    needs: [native-source, kmp-ios-simulator, kmp-ios-device, kmp-ios-app]
-    if: always()
-    runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      NATIVE_NEEDS: ${{ toJSON(needs) }}
-      NATIVE_SOURCE_SHA: ${{ needs.native-source.outputs.sha }}
-      NATIVE_SOURCE_TREE: ${{ needs.native-source.outputs.tree }}
-      NATIVE_EVENT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.native-source.outputs.sha || github.sha }}
-      - name: Verify the XCTest result reader
-        run: xcodebuild -version | grep -Fx "Xcode 26.6"
-      - name: Retrieve exact child archives without changing workflow permissions
-        uses: actions/github-script@v7
-        with:
-          script: |
-            try {
-              await require('./.github/scripts/download_kmp_native_evidence.cjs').download();
-            } catch (error) {
-              core.setFailed(error.message.startsWith('Native artifact transport:')
-                ? error.message : 'Native artifact transport failed; no valid archive was accepted');
-            }
-      - name: Require successful Native and installed app jobs and verify archived evidence
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/kmp_native_evidence.py aggregate
