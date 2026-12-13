@@ -1,24 +1,207 @@
-"""External process-loss probes for a simulator installed by this run."""
+"""External process-loss probes and direct checkpoint assertions for a simulator installed by this run."""
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
+import re
+import shutil
 import signal
 import sqlite3
 import subprocess
 import time
 import uuid
-import shutil
 
 from ios_app_results import require, validate
 from ios_replacement_destination import wait_for_destination
-from kmp_native_evidence import digest
 
 TEST = "WorkeeperUITests/ReplacementRowsTests/testNormalLaunchRecoversExactTrainingAndExercise"
 WARM_TEST = "WorkeeperUITests/ReplacementRowsTests/testWarmSwapShowsOnlyIncomingRows"
 BUNDLE = "io.github.stslex.workeeper.dev"
+RUNNER = BUNDLE + ".WorkeeperUITests.xctrunner"
 STARTUP_SECONDS = 360
+
+POINTS = {
+    "Prepared": ("Prepared", "A", "A"),
+    "Renamed": ("Prepared", "B", "A"),
+    "Committed": ("Committed", "B", "B"),
+    "Delivered": ("Finalized", "B", "B"),
+}
+RELAUNCH_CHECKPOINTS = {
+    "deployed": "relaunch",
+    "post-acknowledgement": "intermediate_launch",
+    "post-write": "post_write",
+}
+
+
+def digest(path):
+    hasher = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
+
+
+def check_ids(values, label):
+    require(len(values) == len(set(values)), f"duplicate {label}")
+    for value in values:
+        require(str(uuid.UUID(value)) == value.lower(), f"invalid {label}")
+
+
+def require_same_deployment(baseline, observed):
+    require(observed["container"] == baseline["container"], "data-container path mismatch")
+    require(observed == baseline, "installed target identity changed")
+
+
+def validate_crash_cases(cases, source, bundle, run_nonce):
+    require(set(cases) == set(POINTS), "missing durable crash case")
+    receipts, launches, pids, devices = [], [], [], []
+    for point, (phase, installed, recovered) in POINTS.items():
+        case = cases[point]
+        before, after, again = [case[k] for k in ("barrier", "relaunch", "post_write")]
+        require(before["barrier"] == point and before["phase"] == phase, "wrong durable barrier")
+        require(
+            case["observed_pre_kill"] == installed and case["observed_recovery"] == recovered,
+            "dataset differs from durable phase",
+        )
+        check_ids([before["owner"], before["prior_undo"]], "restore owner")
+        require(
+            case["active_undo"] == (before["owner"] if recovered == "B" else before["prior_undo"]),
+            "wrong undo owner after process loss",
+        )
+        require(
+            case["terminal"] == ("RestoreSucceeded" if recovered == "B" else "RestoreFailed"),
+            "wrong terminal origin",
+        )
+        require(case["signal"] == 9 and case["exit_observed"] is True, "missing process exit")
+        require(case["post_write_survived"] is True, "missing durable post-recovery write")
+        require(case["late_write_present"] is (recovered == "A"), "late-write sentinel mismatch")
+        for event in (before, after, again):
+            require(event["source_tree"] == source and event["nonce"] == run_nonce, "wrong crash source or nonce")
+            require(event["bundle"] == bundle and event["udid"] == before["udid"], "installation changed during recovery")
+            require(event["container"] == before["container"], "data-container path mismatch")
+            require(before["udid"] in Path(event["container"]).parts, "container belongs to another device")
+            require(isinstance(event["pid"], int) and event["pid"] > 1, "missing app PID")
+            receipts.append(event["receipt"])
+            launches.append(event["launch"])
+            pids.append(event["pid"])
+        devices.append(before["udid"])
+    check_ids(receipts, "receipt")
+    check_ids(launches, "launch")
+    check_ids(devices, "case device")
+    require(len(set(pids)) == len(pids), "reused crash process")
+
+
+def validate_barrier_sample(point, case, sample, nonce):
+    before, measured = case["barrier"], sample["barrier"]
+    check_ids([before["owner"], before["prior_undo"]], "restore owner")
+    if point == "Warm":
+        check_ids([measured["receipt"]], "warm barrier receipt")
+        require(measured == dict(before, receipt=measured["receipt"]), "barrier receipt differs")
+        require(measured["barrier"] == "Serving" and measured["phase"] == "B", "wrong warm serving barrier")
+    else:
+        require(measured == before, "barrier receipt differs")
+    rows = expected(["A", "Late A"] if point == "Prepared" else ["B"], nonce)
+    summary = case["live_rows"] if point == "Warm" else case["live_rows_before_kill"]
+    require(sample["live_rows"] == summary == [list(row) for row in rows], "barrier SQL rows differ")
+
+
+def validate_launches(point, initial, events):
+    observed = [event for event in events if event["barrier"] == "Launch"]
+    launches = {event["launch"]: event for event in observed}
+    require(
+        len(observed) == len(launches) == (1 if point == "Warm" else 4) and initial in launches,
+        "missing independent launches",
+    )
+    for launch, event in launches.items():
+        phase = "Fixture" if launch == initial else "Normal"
+        require(event["phase"] == phase and event["owner"] == event["prior_undo"] == "", "wrong launch role")
+    return launches
+
+
+def validate_warm_observations(case, events):
+    serving, timeout, successor = (case[key] for key in ("barrier", "timeout", "successor"))
+    require(
+        [event for event in events if event["barrier"] == "LeaseTimedOut"] == [timeout]
+        and [event for event in events if event["barrier"] == "SuccessorAdmitted"] == [successor],
+        "incomplete warm ownership proof",
+    )
+    check_ids([serving["owner"], serving["prior_undo"], timeout["owner"]], "warm restore owner")
+    require(
+        timeout["prior_undo"] == successor["prior_undo"] == serving["prior_undo"]
+        and successor["owner"] == serving["owner"],
+        "wrong warm admission owner",
+    )
+    generations = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", successor["phase"])
+    require(
+        generations and generations[1] == timeout["phase"] and generations[1] != generations[2],
+        "wrong warm admission generations",
+    )
+
+
+def validate_recovery_observations(case, events):
+    before, delivered = case["barrier"], case["relaunch"]
+    deliveries = [event for event in events if event["barrier"] == "Delivered" and event != before]
+    require(deliveries == [delivered], "missing raw terminal delivery")
+    require(
+        delivered["phase"] == case["terminal"]
+        and delivered["owner"] == case["terminal_owner"]
+        and delivered["prior_undo"] == case["active_undo"],
+        "terminal differs from raw delivery",
+    )
+    if case["terminal"] == "RestoreFailed":
+        check_ids([delivered["owner"]], "compensation owner")
+        require(delivered["owner"] not in (before["owner"], before["prior_undo"]), "compensation reused restore owner")
+    else:
+        require(delivered["owner"] == before["owner"], "committed terminal has another owner")
+    admissions = [event for event in events if event["barrier"] == "Admitted"]
+    intermediate, post_write = case["intermediate_launch"], case["post_write"]
+    expected_launches = {delivered["launch"], intermediate["launch"], post_write["launch"]}
+    require(
+        len(admissions) == len(expected_launches) == 3
+        and before["launch"] not in expected_launches
+        and {event["launch"] for event in admissions} == expected_launches
+        and intermediate in admissions
+        and post_write in admissions,
+        "missing raw recovery launch",
+    )
+    require(all(event["prior_undo"] == case["active_undo"] for event in admissions), "active undo differs from raw admission")
+    finalized = [event for event in events if event["barrier"] == "Finalized"]
+    if before["barrier"] == "Delivered":
+        require(not finalized, "terminal finalized again after delivery")
+    else:
+        require(
+            len(finalized) == 1
+            and finalized[0] == dict(delivered, barrier="Finalized", receipt=finalized[0]["receipt"]),
+            "finalization differs from raw delivery",
+        )
+
+
+def validate_relaunch_checkpoints(case, raw, relaunches):
+    require(
+        isinstance(relaunches, dict) and relaunches.keys() == RELAUNCH_CHECKPOINTS.keys(),
+        "missing ordered relaunch checkpoints",
+    )
+    for stage, role in RELAUNCH_CHECKPOINTS.items():
+        event, observed = case[role], relaunches[stage]
+        require(
+            event["launch"] == observed["launch"] and event["pid"] == observed["pid"],
+            f"recovery launch differs at {stage}",
+        )
+        check_ids([event["launch"]], "recovery launch")
+        path = raw / (event["launch"] + "-Admitted.json")
+        require(
+            path.is_file() and not path.is_symlink() and digest(path) == observed["admission_sha256"],
+            f"raw admission differs at {stage}",
+        )
+        admission = json.loads(path.read_bytes())
+        require(
+            admission["barrier"] == "Admitted"
+            and admission["pid"] == observed["pid"]
+            and admission["launch"] == observed["launch"],
+            f"raw admission differs at {stage}",
+        )
 
 
 def sim(*parts):
@@ -62,12 +245,11 @@ def read_event(path):
     return json.loads(path.read_text())
 
 
-RUNNER = BUNDLE + ".WorkeeperUITests.xctrunner"
-
-
 def journal_transactions(udid):
-    predicate = ('process == "installd" AND category == "TransactionLog" AND '
-                 f'eventMessage BEGINSWITH "{BUNDLE}/"')
+    predicate = (
+        'process == "installd" AND category == "TransactionLog" AND '
+        f'eventMessage BEGINSWITH "{BUNDLE}/"'
+    )
     log = sim("spawn", udid, "log", "show", "--style", "compact", "--info", "--last", "1h", "--predicate", predicate)
     return [line for line in log.splitlines() if f"TransactionLog] {BUNDLE}/" in line]
 
@@ -78,8 +260,13 @@ def deployment(udid):
     info = plistlib.loads((app / "Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == BUNDLE, "wrong deployed target")
     executable = app / info["CFBundleExecutable"]
-    return {"container": str(data), "executable": str(executable), "executable_inode": executable.stat().st_ino,
-            "container_inode": data.stat().st_ino, "bundle_inode": app.stat().st_ino}
+    return {
+        "container": str(data),
+        "executable": str(executable),
+        "executable_inode": executable.stat().st_ino,
+        "container_inode": data.stat().st_ino,
+        "bundle_inode": app.stat().st_ino,
+    }
 
 
 def inspect_barrier(point, before, data, nonce):
@@ -88,8 +275,10 @@ def inspect_barrier(point, before, data, nonce):
     support = data / "Library/Application Support"
     live = row_sets(support / "Workeeper/app.db", nonce)
     installed = "A" if point == "Prepared" else "B"
-    require(live == expected(["A", "Late A"] if installed == "A" else ["B"], nonce),
-            "wrong live training/exercise rows before SIGKILL")
+    require(
+        live == expected(["A", "Late A"] if installed == "A" else ["B"], nonce),
+        "wrong live training/exercise rows before SIGKILL",
+    )
     check_owners = owners[:1] if point == "Warm" else owners
     for owner, names in zip(check_owners, (["A", "Late A"], ["P"])):
         database = support / "WorkeeperInstallation" / ("undo_" + owner + ".db")
@@ -98,12 +287,11 @@ def inspect_barrier(point, before, data, nonce):
 
 
 def coordinate(proc, folder, udid, nonce, token, source, point, built_executable, started):
-    from ios_replacement_results import RELAUNCH_CHECKPOINTS, require_same_deployment
-
     def wait(probe, timeout, reason):
         def checked():
             require(proc.poll() is None, f"XCTest exited before {reason}")
             return probe()
+
         return wait_until(checked, timeout, reason)
 
     def checkpoint_ready(directory, stage):
@@ -118,8 +306,12 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
     def runner_started():
         nonlocal last_observed
         try:
-            lookup = subprocess.run(["xcrun", "simctl", "get_app_container", udid, RUNNER, "data"],
-                                    capture_output=True, text=True, timeout=5)
+            lookup = subprocess.run(
+                ["xcrun", "simctl", "get_app_container", udid, RUNNER, "data"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
         except subprocess.TimeoutExpired:
             return False
         if lookup.returncode:
@@ -134,7 +326,6 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
             if not checkpoint_ready(directory, "runner-started"):
                 return False
         except FileNotFoundError:
-            # The placeholder data container can disappear during XCTest deployment.
             return False
         print(f"{point} accepted XCTRunner data container {data.name} on {udid}", flush=True)
         return directory
@@ -162,9 +353,12 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
     def observe(stage):
         actual = deployment(udid)
         observations[stage] = actual
-        (folder / "deployment.json").write_text(json.dumps({
-            **identity, "point": point, "baseline": baseline, "observations": observations, "relaunches": relaunches,
-        }, indent=2))
+        (folder / "deployment.json").write_text(
+            json.dumps(
+                {**identity, "point": point, "baseline": baseline, "observations": observations, "relaunches": relaunches},
+                indent=2,
+            )
+        )
         require_same_deployment(baseline, actual)
 
     def validate_event(event):
@@ -203,13 +397,18 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
         os.kill(pid, signal.SIGKILL)
         wait(lambda: not running(udid), 20, "external SIGKILL exit")
         observe("exit")
-        (folder / "kill.json").write_text(json.dumps({"signal": 9, "pid": pid, "launch": initial["launch"],
-                                                     "executable": executable, "remaining_pids": []}, indent=2))
+        (folder / "kill.json").write_text(
+            json.dumps(
+                {"signal": 9, "pid": pid, "launch": initial["launch"], "executable": executable, "remaining_pids": []},
+                indent=2,
+            )
+        )
         for index, stage in enumerate(RELAUNCH_CHECKPOINTS, 1):
             wait(lambda: checkpoint_ready(handshake, stage), 140, stage)
             require(not running(udid), "ordinary relaunch requires the prior process to exit")
             label, new_pid = sim("launch", udid, BUNDLE).rsplit(": ", 1)
             require(label == BUNDLE and new_pid.isdigit() and int(new_pid) != pid, "unexpected ordinary launch")
+
             def admitted():
                 for path in receipts.glob("*-Admitted.json"):
                     event = validate_event(read_event(path))
@@ -218,6 +417,7 @@ def coordinate(proc, folder, udid, nonce, token, source, point, built_executable
                 errors = [read_event(path) for path in receipts.glob("*-Error.json")]
                 require(not errors, f"fixture admission failed: {errors}")
                 return None
+
             path, event = wait(admitted, 60, "ordinary admission")
             require(running(udid) == [event["pid"]], "admitted process already exited")
             admissions.append(event)
@@ -244,19 +444,32 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     else:
         targets = [t for t in plan.values() if isinstance(t, dict)]
     ui, = [t for t in targets if t.get("BlueprintName") == "WorkeeperUITests" or t.get("IsUITestBundle")]
-    ui.setdefault("EnvironmentVariables", {}).update(EXPECTED_DATASET=expected_data, PHASE_NINE_NONCE=nonce,
-                                                     PHASE_NINE_SOURCE=source, PHASE_NINE_CASE=token,
-                                                     PHASE_NINE_POINT=point)
-    # TESTROOT paths in an xctestrun are relative to its parent directory.
+    ui.setdefault("EnvironmentVariables", {}).update(
+        EXPECTED_DATASET=expected_data,
+        PHASE_NINE_NONCE=nonce,
+        PHASE_NINE_SOURCE=source,
+        PHASE_NINE_CASE=token,
+        PHASE_NINE_POINT=point,
+    )
     specific = runfile.with_name(point + "-" + nonce + ".xctestrun")
     with specific.open("xb") as stream:
         plistlib.dump(plan, stream)
     result = directory / "Recovery.xcresult"
-    args = ["xcodebuild", "-xctestrun", str(specific), "-destination", f"platform=iOS Simulator,id={udid}",
-            "-destination-timeout", str(STARTUP_SECONDS),
-            "-parallel-testing-enabled", "NO", "-only-testing:" + identity, "-resultBundlePath", str(result.absolute())]
+    args = [
+        "xcodebuild",
+        "-xctestrun",
+        str(specific),
+        "-destination",
+        f"platform=iOS Simulator,id={udid}",
+        "-destination-timeout",
+        str(STARTUP_SECONDS),
+        "-parallel-testing-enabled",
+        "NO",
+        "-only-testing:" + identity,
+        "-resultBundlePath",
+        str(result.absolute()),
+    ]
     if point != "Warm":
-        # These cases deliberately SIGKILL the app while XCTest is running.
         args.extend(["-collect-test-diagnostics", "never"])
     args.append("test-without-building")
     info = plistlib.loads((binary / "Info.plist").read_bytes())
@@ -269,7 +482,15 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
         try:
             data, before, live, admissions = coordinate(
-                proc, directory, udid, nonce, token, source, point, binary / info["CFBundleExecutable"], started,
+                proc,
+                directory,
+                udid,
+                nonce,
+                token,
+                source,
+                point,
+                binary / info["CFBundleExecutable"],
+                started,
             )
         finally:
             for sig, timeout in ((signal.SIGINT, 60), (signal.SIGKILL, 10)):
@@ -287,6 +508,8 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     receipts = data / "Library/Caches/PhaseNine"
     snapshots = directory / "observations"
     shutil.copytree(receipts, snapshots)
+    events = [json.loads(p.read_text()) for p in receipts.glob("*.json") if p.name != "installation.json"]
+    validate_launches(point, before["launch"], events)
     if point == "Warm":
         before = read_event(receipts / "Serving.json")
         require(before is not None and before["source_tree"] == source, "missing warm terminal")
@@ -296,18 +519,25 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
         require(len(launches) == 1 and launches[0]["pid"] == before["pid"], "warm proof crossed a process boundary")
         timeout = read_event(receipts / "LeaseTimedOut.json")
         successor = read_event(receipts / "SuccessorAdmitted.json")
-        require(timeout and successor and timeout["pid"] == successor["pid"] == before["pid"],
-                "warm swap lacks admission evidence")
-        return {"barrier": before, "timeout": timeout, "successor": successor, "live_rows": live}
+        require(
+            timeout and successor and timeout["pid"] == successor["pid"] == before["pid"],
+            "warm swap lacks admission evidence",
+        )
+        case = {"barrier": before, "timeout": timeout, "successor": successor, "live_rows": live}
+        validate_warm_observations(case, events)
+        return case
     deliveries = [read_event(q) for q in receipts.glob("*-Delivered.json")]
     first, = deliveries
-    require(len(admissions) == len(list(receipts.glob("*-Admitted.json"))) == 3,
-            "XCTest did not prove three normal admissions")
+    require(len(admissions) == len(list(receipts.glob("*-Admitted.json"))) == 3, "XCTest did not prove three normal admissions")
     recovered, intermediate, post_write = admissions
-    require(first["launch"] == recovered["launch"] and first["pid"] == recovered["pid"],
-            "delivery and admission belong to different launches")
-    require(first["prior_undo"] == recovered["prior_undo"] == post_write["prior_undo"],
-            "active pointer changed across normal relaunch")
+    require(
+        first["launch"] == recovered["launch"] and first["pid"] == recovered["pid"],
+        "delivery and admission belong to different launches",
+    )
+    require(
+        first["prior_undo"] == recovered["prior_undo"] == post_write["prior_undo"],
+        "active pointer changed across normal relaunch",
+    )
     if expected_data == "A":
         require(first["owner"] not in {before["owner"], before["prior_undo"]}, "compensation reused restore owner")
     else:
@@ -316,8 +546,21 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     active_labels = ["P"] if expected_data == "A" else ["A", "Late A"]
     undo = support / "WorkeeperInstallation" / ("undo_" + first["prior_undo"] + ".db")
     require(row_sets(undo, nonce) == expected(active_labels, nonce), "active undo contains a different dataset")
-    return {"barrier": before, "relaunch": first, "post_write": post_write,
-            "intermediate_launch": intermediate, "signal": 9, "exit_observed": True, "live_rows_before_kill": live,
-            "observed_pre_kill": "A" if point == "Prepared" else "B", "observed_recovery": expected_data,
-            "active_undo": first["prior_undo"], "terminal": first["phase"], "terminal_owner": first["owner"],
-            "late_write_present": expected_data == "A", "post_write_survived": True}
+    case = {
+        "barrier": before,
+        "relaunch": first,
+        "post_write": post_write,
+        "intermediate_launch": intermediate,
+        "signal": 9,
+        "exit_observed": True,
+        "live_rows_before_kill": live,
+        "observed_pre_kill": "A" if point == "Prepared" else "B",
+        "observed_recovery": expected_data,
+        "active_undo": first["prior_undo"],
+        "terminal": first["phase"],
+        "terminal_owner": first["owner"],
+        "late_write_present": expected_data == "A",
+        "post_write_survived": True,
+    }
+    validate_recovery_observations(case, events)
+    return case

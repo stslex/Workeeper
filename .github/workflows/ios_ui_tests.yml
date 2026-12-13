@@ -1,0 +1,134 @@
+name: iOS UI Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        type: string
+        required: false
+        default: ''
+        description: "Git ref to check out and test (defaults to current ref)"
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+        description: "Git ref to check out and test"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ui-tests-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios-ui-tests:
+    name: iOS installed app and device links
+    runs-on: macos-26
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Select Xcode 26.6 and assert the simulator runtime
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcode_version="$(xcodebuild -version)"
+          printf '%s\n' "$xcode_version"
+          grep -q "Xcode 26.6" <<< "$xcode_version"
+          simulator_runtimes="$(xcrun simctl list runtimes)"
+          printf '%s\n' "$simulator_runtimes"
+          grep -q "iOS" <<< "$simulator_runtimes"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # GUARD: read-only cache consumer; only master/dev push in android_build_unified writes caches.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Use CI-optimized Gradle properties
+        run: cp .github/properties/gradle-macos-ci.properties gradle.properties
+
+      - name: Use CI-optimized Convention Gradle properties
+        run: cp .github/properties/gradle-convention-ci.properties build-logic/gradle.properties
+
+      - name: Compute the Kotlin/Native cache key
+        id: konan_key
+        run: python3 .github/scripts/kmp_native_cache_key.py
+
+      - name: Restore Kotlin/Native toolchain
+        id: konan
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan_key.outputs.key }}
+          restore-keys: |
+            ${{ steps.konan_key.outputs.prefix }}
+            ${{ steps.konan_key.outputs.kotlin_prefix }}
+
+      # GUARD: convention resolves storeFile relative to repository root.
+      - name: Configure ephemeral signing material
+        run: |
+          keytool -genkeypair -alias ci-smoke -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass ci-smoke-pass -keypass ci-smoke-pass \
+            -dname "CN=ios-ui-tests" -keystore "$RUNNER_TEMP/ci-smoke.jks"
+          cp "$RUNNER_TEMP/ci-smoke.jks" ci-smoke.jks
+          {
+            echo "storeFile=ci-smoke.jks"
+            echo "keyAlias=ci-smoke"
+            echo "storePassword=ci-smoke-pass"
+            echo "keyPassword=ci-smoke-pass"
+          } > keystore.properties
+
+      - name: Verify iOS device links and link simulator test executable for sync proof
+        run: >
+          ./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64
+          -PciVerification=true --build-cache --continue --console=plain
+
+      - name: Provision an owned simulator for epoch sync proof
+        shell: bash
+        run: |
+          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and ".iOS-" in r["identifier"]]; print(max(rs, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')"
+          device="$(xcrun simctl create "Workeeper-sync-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          echo "WORKEEPER_DATABASE_TEST_SIMULATOR=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+
+      - name: Observe real Native epoch synchronization
+        run: >
+          python3 .github/scripts/prove_ios_install_epoch_sync.py
+          --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+
+      - name: Remove the owned sync-proof simulator
+        if: always() && env.WORKEEPER_DATABASE_TEST_SIMULATOR != ''
+        shell: bash
+        run: |
+          xcrun simctl shutdown "$WORKEEPER_DATABASE_TEST_SIMULATOR" || true
+          xcrun simctl delete "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+
+      - name: Run installed-app UI suite and Phase 9 crash/replacement scenarios
+        run: python3 .github/scripts/run_ios_app.py
+
+      - name: Upload iOS UI and sync evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/kmp-verification/installed/**
+            app/ios/build/install-epoch-sync/**
+          if-no-files-found: warn
+          retention-days: 30

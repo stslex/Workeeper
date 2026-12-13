@@ -179,13 +179,15 @@ class ReplacementStartupTest(unittest.TestCase):
 
         def fake_trial(udid, app, plan, folder, nonce, tree, point, views):
             events.append(("trial", point, udid))
+            if point == "Warm":
+                return {"barrier": {}, "timeout": {}, "successor": {}, "live_rows": []}
             return {"point": point}
 
         with patch.object(run_ios_app, "run", side_effect=fake_run), \
                 patch.object(run_ios_app, "stop_build_daemons", side_effect=fake_stop), \
                 patch.object(run_ios_app, "validate_embed", return_value="100 actionable tasks: 100 executed"), \
-                patch.object(run_ios_app, "validate_replacement_archive"), \
-                patch.object(crashes, "trial", side_effect=fake_trial):
+                patch.object(run_ios_app, "validate_crash_cases"), \
+                patch.object(run_ios_app, "trial", side_effect=fake_trial):
             run_ios_app.exercise_replacements("runtime", self.root, evidence, "tree", fake_device)
 
         expected = [

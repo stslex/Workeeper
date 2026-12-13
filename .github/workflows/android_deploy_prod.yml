@@ -174,12 +174,21 @@ jobs:
       ref: ${{ needs.guard.outputs.sha }}
     secrets: inherit
 
+  ios_ui_tests:
+    needs: [ guard, build ]
+    if: ${{ !inputs.skip_ui_tests }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios_ui_tests.yml
+    with:
+      ref: ${{ needs.guard.outputs.sha }}
+
   # `always()` so a build or ui_tests skipped by its input does not skip this job. That also lifts
   # the implicit guard dependency, and a failed guard skips build and ui_tests exactly like those
   # inputs do, so the guard's own result must be required here (release-flow.md §7.3).
   deploy:
-    needs: [ guard, build, ui_tests ]
-    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') }}
+    needs: [ guard, build, ui_tests, ios_ui_tests ]
+    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') && (needs.ios_ui_tests.result == 'success' || needs.ios_ui_tests.result == 'skipped') }}
     name: Deploy to Play, tag, merge PR
     runs-on: ubuntu-24.04
     timeout-minutes: 60
