@@ -78,11 +78,6 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(kotlin("test"))
     testImplementation(libs.androidx.wear.tiles.testing)
-    // `runComposeUiTest` under Robolectric hosts the redesign gates (touch targets, kind
-    // distinction, disabled labels, overflow) in `testDebugUnitTest`, the per-PR gate — the
-    // instrumented workflow is dispatch-only. Robolectric itself and ApplicationProvider come
-    // from the shared `test` bundle; the ComponentActivity the test launches comes from the
-    // existing `debugImplementation(ui-test-manifest)` below.
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.robolectric.junit5.extension)
     // Only the repository-owned suite annotations are needed. Pulling the module's phone/KMP UI
@@ -91,7 +86,6 @@ dependencies {
         isTransitive = false
     }
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {

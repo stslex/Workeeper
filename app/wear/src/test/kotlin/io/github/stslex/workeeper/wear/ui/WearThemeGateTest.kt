@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
@@ -29,7 +28,7 @@ import java.io.File
  *
  * Red when `dynamicColorScheme` is reintroduced in `WearAppTheme`.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -46,7 +45,7 @@ internal class WearThemeGateTest {
         var seenWidthDp: Int? = null
         var scheme: ColorScheme? = null
         var contentColor: Color? = null
-        runComposeUiTest {
+        runWearComposeUiTest {
             setContent {
                 WearGateHost(screen) {
                     WearAppTheme {

@@ -16,7 +16,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.core.app.ApplicationProvider
 import io.github.stslex.workeeper.wear.R
 import io.github.stslex.workeeper.wear.ambient.WearAmbientState
@@ -67,7 +66,7 @@ import java.io.File
  * the id set is identical in `values/` and `values-ru/`; G6 is the gate that measures both
  * locales, because layout is what differs between them.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -77,7 +76,7 @@ internal class WearStringCoverageGateTest {
 
     @Test
     @DisplayName("every Wear string resource is rendered by at least one fixture")
-    fun everyStringResourceIsRenderedBySomeFixture() = runComposeUiTest {
+    fun everyStringResourceIsRenderedBySomeFixture() = runWearComposeUiTest {
         val resources = ApplicationProvider.getApplicationContext<Application>().resources
         val reflectedIds = R.string::class.java.fields
             .filter { it.type == Int::class.javaPrimitiveType }

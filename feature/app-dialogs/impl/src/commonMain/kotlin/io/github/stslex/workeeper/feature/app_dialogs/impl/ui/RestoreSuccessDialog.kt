@@ -24,10 +24,11 @@ import org.jetbrains.compose.resources.stringResource
 internal fun RestoreSuccessDialog(
     dialog: AppDialog.RestoreSuccess,
     dateLabel: String,
+    backupRecoveryToolsAvailable: Boolean = true,
     onAcknowledge: () -> Unit,
     onUndoRestore: () -> Unit,
 ) {
-    val body = if (dialog.previousVersionAvailable) {
+    val body = if (dialog.previousVersionAvailable && backupRecoveryToolsAvailable) {
         stringResource(Res.string.app_dialog_restore_success_body, dateLabel)
     } else {
         stringResource(Res.string.app_dialog_restore_success_body_no_previous, dateLabel)

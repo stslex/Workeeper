@@ -2,7 +2,6 @@
 package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -18,7 +17,7 @@ import java.util.Locale
 internal class WearFirstViewGateRuTest {
     @Test
     @DisplayName("Russian primary values, actions and reasons are wholly visible before scrolling")
-    fun mandatoryContentIsVisibleAtRest() = runComposeUiTest {
+    fun mandatoryContentIsVisibleAtRest() = runWearComposeUiTest {
         assertFirstViewContract(Locale.forLanguageTag("ru"))
     }
 }

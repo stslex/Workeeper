@@ -20,18 +20,29 @@ kotlin {
     }
 
     sourceSets {
+        val fixtureOwner = if (providers.gradleProperty("workeeper.iosReplacementFixture").orNull == "true") {
+            check(providers.environmentVariable("CONFIGURATION").orNull == "Debug")
+            check(providers.environmentVariable("PLATFORM_NAME").orNull == "iphonesimulator")
+            "iosSimulatorArm64Main"
+        } else {
+            "iosSimulatorArm64Test"
+        }
+        getByName(fixtureOwner).kotlin.srcDir("src/iosReplacementFixture/kotlin")
         iosMain.dependencies {
             api(project(":app:common"))
             api(project(":core:core"))
             api(project(":core:data:database"))
             api(project(":core:data:backup:api"))
             implementation(project(":core:data:dataStore"))
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.androidx.room.runtime)
             implementation(project(":core:data:exercise"))
             implementation(project(":core:ui:kit"))
             implementation(project(":core:ui:mvi"))
         }
         iosTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.androidx.datastore.preferences.core)
             implementation(libs.cmp.ui.test)
             implementation(libs.coroutine.test)
         }

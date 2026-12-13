@@ -13,27 +13,51 @@ import io.github.stslex.workeeper.core.core.coroutine.scope.AppScopeLifetime
 import io.github.stslex.workeeper.core.core.images.ImageRef
 import io.github.stslex.workeeper.core.core.images.ImageStorage
 import io.github.stslex.workeeper.core.core.logger.Log
-import io.github.stslex.workeeper.core.core.platform.AppReinitializationHost
 import io.github.stslex.workeeper.core.core.platform.CameraPermission
 import io.github.stslex.workeeper.core.data.backup.api.restore.InstallEpoch
 import io.github.stslex.workeeper.core.data.backup.api.restore.InstallEpochSource
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreOwnerId
 import io.github.stslex.workeeper.core.data.database.buildIosAppDatabase
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSRunLoop
+import platform.Foundation.NSThread
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.dateWithTimeIntervalSinceNow
+import platform.Foundation.runUntilDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+internal fun onMain(block: suspend () -> Unit) {
+    check(NSThread.isMainThread)
+    val timeout = 20.seconds
+    val deadline = TimeSource.Monotonic.markNow() + timeout
+    val done = CoroutineScope(Dispatchers.Main.immediate).async { withTimeout(timeout) { block() } }
+    while (!done.isCompleted) {
+        if (deadline.hasPassedNow()) {
+            done.cancel()
+            error("Darwin Main test operation did not complete within $timeout")
+        }
+        NSRunLoop.mainRunLoop.runUntilDate(NSDate.dateWithTimeIntervalSinceNow(0.01))
+    }
+    runBlocking { done.await() }
+}
 
 internal class IosGraphFixture {
     private val manager = NSFileManager.defaultManager
@@ -73,7 +97,7 @@ internal class IosGraphFixture {
             },
             resources = buildIosResourceWrapper(),
             installEpochSource = installEpochSource,
-            reinitializationHost = restartHost,
+            generationHost = restartHost,
         ) as IosAppGraph
     }
 
@@ -87,13 +111,15 @@ internal class IosGraphFixture {
     }
 }
 
-internal class RecordingRestartHost : AppReinitializationHost {
+internal class RecordingRestartHost : IosGenerationHost {
     var requests = 0
         private set
 
     override fun requestReinitialize() {
         requests++
     }
+
+    override suspend fun <T> use(block: suspend () -> T): T = block()
 }
 
 internal class GraphTestOwner : ViewModelStoreOwner {

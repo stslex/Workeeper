@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.runtime.RuntimeTestEnvironment
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -25,7 +24,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
 internal class WearRotaryDraftTest {
 
     @Test
-    fun oneRotaryEventAppliesEveryStepToTheCurrentDraft() = runComposeUiTest {
+    fun oneRotaryEventAppliesEveryStepToTheCurrentDraft() = runWearComposeUiTest {
         val runtime = RuntimeTestEnvironment()
         runtime.accept()
         setContent {

@@ -25,7 +25,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.stslex.workeeper.wear.R
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -50,7 +49,7 @@ import java.util.Locale
 internal class WearFirstViewGateTest {
     @Test
     @DisplayName("English primary values, actions and reasons are wholly visible before scrolling")
-    fun mandatoryContentIsVisibleAtRest() = runComposeUiTest {
+    fun mandatoryContentIsVisibleAtRest() = runWearComposeUiTest {
         assertFirstViewContract(Locale.forLanguageTag("en"))
     }
 }

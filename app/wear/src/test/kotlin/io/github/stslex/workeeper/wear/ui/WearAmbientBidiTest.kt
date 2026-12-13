@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.ui.design.workeeperNativeFonts
 import io.github.stslex.workeeper.wear.ambient.WearAmbientState
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,7 +37,7 @@ import kotlin.math.floor
 @OptIn(ExperimentalTestApi::class)
 internal class WearAmbientBidiTest {
     @Test
-    fun arabicTwelveHourClockMatchesThePlatformParagraphOrder() = runComposeUiTest {
+    fun arabicTwelveHourClockMatchesThePlatformParagraphOrder() = runWearComposeUiTest {
         val app = RuntimeEnvironment.getApplication()
         val previousFormat = Settings.System.getString(app.contentResolver, Settings.System.TIME_12_24)
         val previousZone = TimeZone.getDefault()

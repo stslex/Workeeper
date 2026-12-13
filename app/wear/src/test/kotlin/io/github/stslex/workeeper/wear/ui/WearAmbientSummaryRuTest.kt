@@ -2,7 +2,6 @@
 package io.github.stslex.workeeper.wear.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
@@ -17,7 +16,7 @@ import java.util.Locale
 internal class WearAmbientSummaryRuTest {
 
     @Test
-    fun russianSummaryFitsAndHasNoIndependentClock() = runComposeUiTest {
+    fun russianSummaryFitsAndHasNoIndependentClock() = runWearComposeUiTest {
         assertAmbientSummaryMatrix(Locale.forLanguageTag("ru"))
     }
 }

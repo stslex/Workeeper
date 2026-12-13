@@ -71,6 +71,7 @@ fun App(
     generationsHolder: AppUiGenerationsHolder,
     resolveDeps: () -> AppRootDeps,
     onOpenRecovery: () -> Unit,
+    backupRecoveryToolsAvailable: Boolean = true,
 ) {
     val phase by generationsHolder.appUiPhases.collectAsState()
     val saveableStateHolder = rememberSaveableStateHolder()
@@ -99,7 +100,7 @@ fun App(
                                 ?.let(saveableStateHolder::removeState)
                             previousGenerationId = currentPhase.id
                         }
-                        AppGenerationContent(deps, onOpenRecovery)
+                        AppGenerationContent(deps, onOpenRecovery, backupRecoveryToolsAvailable)
                     }
                 }
             }
@@ -139,7 +140,11 @@ private class GenerationAdmission(
 
 @Composable
 @Suppress("LongMethod")
-private fun AppGenerationContent(deps: AppRootDeps, onOpenRecovery: () -> Unit) {
+private fun AppGenerationContent(
+    deps: AppRootDeps,
+    onOpenRecovery: () -> Unit,
+    backupRecoveryToolsAvailable: Boolean,
+) {
     // AppRootViewModel reads deps through [AppRootDeps]; the app graph is below-the-line here and
     // cannot be named. The admitted generation resolves and passes this exact instance once.
     val viewModel: AppRootViewModel = viewModel {
@@ -276,7 +281,10 @@ private fun AppGenerationContent(deps: AppRootDeps, onOpenRecovery: () -> Unit) 
 
             // Sibling of AppNavigationHost so the dialog shows on any route; its state lives in
             // DataStore. See documentation/feature-specs/app-dialogs.md → "AppDialogHost mounting".
-            AppDialogHost(factory = deps.appDialogGraphFactory)
+            AppDialogHost(
+                factory = deps.appDialogGraphFactory,
+                backupRecoveryToolsAvailable = backupRecoveryToolsAvailable,
+            )
         }
     }
 }

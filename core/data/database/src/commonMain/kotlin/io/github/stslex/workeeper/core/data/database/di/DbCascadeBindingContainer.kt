@@ -42,7 +42,7 @@ public object DbCascadeBindingContainer {
     public fun provideDbTransitionRunner(
         db: AppDatabase,
         @IODispatcher ioDispatcher: CoroutineDispatcher,
-        admission: DatabaseAdmission = DatabaseAdmission.Unrestricted,
+        admission: DatabaseAdmission,
     ): DbTransitionRunner = object : DbTransitionRunner {
 
         private val afterMutationCommitListeners = MutableStateFlow<List<() -> Unit>>(emptyList())

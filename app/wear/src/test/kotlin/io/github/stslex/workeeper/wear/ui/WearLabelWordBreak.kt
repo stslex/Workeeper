@@ -46,7 +46,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
  * red this, because such a word cannot be laid out without breaking. That would be a real
  * rendering finding to look at, not a false alarm.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 internal object WearLabelWordBreak {

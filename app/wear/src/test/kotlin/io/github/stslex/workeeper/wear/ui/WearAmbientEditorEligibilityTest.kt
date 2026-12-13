@@ -22,7 +22,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.wear.protocol.NumericField
 import io.github.stslex.workeeper.wear.ambient.WearAmbientController
 import io.github.stslex.workeeper.wear.runtime.ControllerAction
@@ -42,7 +41,7 @@ import java.util.Locale
 internal class WearAmbientEditorEligibilityTest {
 
     @Test
-    fun ambientRestoresBothEditorsOnlyWhenEligibleAtWake() = runComposeUiTest {
+    fun ambientRestoresBothEditorsOnlyWhenEligibleAtWake() = runWearComposeUiTest {
         val fixture = AmbientEditorEligibilityFixture()
         lateinit var back: OnBackPressedDispatcher
         setContent {

@@ -22,7 +22,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.ui.design.workeeperNativeFonts
 import io.github.stslex.workeeper.wear.R
 import io.github.stslex.workeeper.wear.ambient.WearAmbientOffset
@@ -50,7 +49,7 @@ import kotlin.math.floor
 internal class WearAmbientSummaryTest {
 
     @Test
-    fun englishSummaryFitsAndHasNoIndependentClock() = runComposeUiTest {
+    fun englishSummaryFitsAndHasNoIndependentClock() = runWearComposeUiTest {
         assertAmbientSummaryMatrix(Locale.ENGLISH)
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
@@ -38,7 +37,7 @@ internal class WearTouchTargetGateTest {
     // One composition per Robolectric sandbox.
     @Test
     @DisplayName("English targets have visible 48dp bounds and do not overlap at either screen or font extreme")
-    fun everyClickTargetIsVisiblyReachable() = runComposeUiTest {
+    fun everyClickTargetIsVisiblyReachable() = runWearComposeUiTest {
         assertVisibleTouchTargets()
     }
 }

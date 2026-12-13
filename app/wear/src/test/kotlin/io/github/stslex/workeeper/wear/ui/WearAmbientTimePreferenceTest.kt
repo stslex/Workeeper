@@ -14,7 +14,6 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.ui.design.workeeperNativeFonts
 import io.github.stslex.workeeper.wear.ambient.WearAmbientState
 import io.github.stslex.workeeper.wear.ambient.ambientOffset
@@ -43,7 +42,7 @@ internal class WearAmbientTimePreferenceTest {
         val previousPreference = Settings.System.getString(resolver, Settings.System.TIME_12_24)
         val previousTimeZone = TimeZone.getDefault()
         try {
-            runComposeUiTest { assertAmbientTimePreferences() }
+            runWearComposeUiTest { assertAmbientTimePreferences() }
         } finally {
             Settings.System.putString(resolver, Settings.System.TIME_12_24, previousPreference)
             TimeZone.setDefault(previousTimeZone)

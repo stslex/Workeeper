@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.wear.protocol.NumericField
 import io.github.stslex.workeeper.wear.runtime.ControllerAction
 import io.github.stslex.workeeper.wear.state.WearDraftPolicy
@@ -26,7 +25,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  * controls at a bound are disabled, the `null` weight transition is preserved in both
  * directions, rotary input drives the value, and losing mutation authority closes the editor.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -37,7 +36,7 @@ internal class WearNumericEditorTest {
 
     @Test
     @DisplayName("the editor emits relative draft actions, honours bounds, and follows authority")
-    fun editorEmitsRelativeDraftActionsWithinPolicyBounds() = runComposeUiTest {
+    fun editorEmitsRelativeDraftActionsWithinPolicyBounds() = runWearComposeUiTest {
         val actions = mutableListOf<ControllerAction>()
         val weighted = requireNotNull(SyntheticSurfaceFixtures.find(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY))
             .copy(reps = 8, weightHundredthsKg = 10_000)

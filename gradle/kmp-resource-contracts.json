@@ -3647,6 +3647,10 @@
             "type": "string",
             "value": "Restore failed"
           },
+          "app_dialog_local_restore_failure_body": {
+            "type": "string",
+            "value": "Your previous workouts have been restored. Reason: %1$s."
+          },
           "app_dialog_restore_failure_body": {
             "type": "string",
             "value": "Your data is intact. Reason: %1$s. Please report this issue so we can fix it."
@@ -3756,6 +3760,10 @@
           "app_dialog_restore_failure_title": {
             "type": "string",
             "value": "Не удалось восстановить"
+          },
+          "app_dialog_local_restore_failure_body": {
+            "type": "string",
+            "value": "Предыдущие тренировки восстановлены. Причина: %1$s."
           },
           "app_dialog_restore_failure_body": {
             "type": "string",

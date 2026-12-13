@@ -2,25 +2,28 @@
 import contextlib
 import json
 import os
-import shutil
 import plistlib
+import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
 from ios_app_results import (
     APP_RUNS, HOST, PERSISTENCE, RECOVERY, empty_xcresult_payloads, executed, require, validate, validate_embed,
 )
+from ios_replacement_results import validate_replacement_archive
 from ios_app_test_photo import write_photo
 from kmp_native_evidence import ROOT, command, inventory, owned_simulator_runtime, provenance
 from kmp_native_model import load_model
 
 BUNDLE = "io.github.stslex.workeeper.dev"
 PROJECT = "iosApp/Workeeper.xcodeproj"
-FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache"]
+FLAGS = ["--rerun-tasks", "--no-build-cache", "--no-configuration-cache", "--console=plain"]
 APP = ROOT / "installed"
 SCENE = Path("iosApp/Workeeper/AppDelegate.swift")
 DATABASE = next(Path("core/data/database/src/iosMain").rglob("AppDatabaseFactory.ios.kt"))
@@ -28,6 +31,117 @@ CONTROLS = {
     "empty": (HOST, "Expected the production Compose hosting controller"),
     "process": (PERSISTENCE, "Post-relaunch template missing from Trainings"),
 }
+KOTLIN_DAEMON_CLASS = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"
+GRADLE_DAEMON_CLASS = "org.gradle.launcher.daemon.bootstrap.GradleDaemon"
+GRADLE_STOP_TIMEOUT_SECONDS = 30
+KOTLIN_STOP_TIMEOUT_SECONDS = 15
+KOTLIN_KILL_TIMEOUT_SECONDS = 5
+
+
+def is_java_daemon_command(command_line, main_class):
+    tokens = command_line.split()
+    if main_class not in tokens:
+        return False
+    exe = []
+    for token in tokens[:tokens.index(main_class)]:
+        if token.startswith("-"):
+            break
+        exe.append(token)
+    if not exe:
+        return False
+    executable = " ".join(exe)
+    if executable == "java":
+        return len(exe) == 1
+    return executable.endswith("/java") and (
+        len(exe) == 1 or (executable.startswith("/") and not any(part.startswith("/") for part in exe[1:]))
+    )
+
+
+def is_kotlin_daemon_command(command_line):
+    return is_java_daemon_command(command_line, KOTLIN_DAEMON_CLASS)
+
+
+def daemon_pids(main_class):
+    result = subprocess.run(
+        ["ps", "-axww", "-o", "pid=,uid=,stat=,args="],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, check=True,
+    )
+    uid = os.getuid()
+    self_pid = os.getpid()
+    pids = []
+    for line in result.stdout.splitlines():
+        fields = line.split(None, 3)
+        if len(fields) < 4:
+            continue
+        pid_text, uid_text, state, args = fields
+        if not (pid_text.isdigit() and uid_text.isdigit()):
+            continue
+        pid = int(pid_text)
+        if int(uid_text) != uid or pid == self_pid or state.startswith("Z"):
+            continue
+        if is_java_daemon_command(args, main_class):
+            pids.append(pid)
+    return sorted(pids)
+
+
+def kotlin_daemon_pids():
+    return daemon_pids(KOTLIN_DAEMON_CLASS)
+
+
+def gradle_daemon_pids():
+    return daemon_pids(GRADLE_DAEMON_CLASS)
+
+
+def _signal_pids(pids, sig):
+    sent = []
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+            sent.append(pid)
+        except ProcessLookupError:
+            pass
+    return sent
+
+
+def _wait_for_daemons(timeout, include_gradle=False):
+    deadline = time.monotonic() + timeout
+    while True:
+        kotlin = kotlin_daemon_pids()
+        gradle = gradle_daemon_pids() if include_gradle else []
+        if not kotlin and not gradle:
+            return [], []
+        delay = deadline - time.monotonic()
+        if delay <= 0:
+            return kotlin, gradle
+        time.sleep(min(0.25, delay))
+
+
+def stop_build_daemons():
+    try:
+        stop = subprocess.run(
+            ["./gradlew", "--stop"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=GRADLE_STOP_TIMEOUT_SECONDS,
+        )
+        summary = " | ".join(line.strip() for line in stop.stdout.splitlines() if line.strip())
+        suffix = f" ({summary})" if summary else ""
+        print(f"exit {stop.returncode}: ./gradlew --stop{suffix}", flush=True)
+    except subprocess.TimeoutExpired:
+        print(f"./gradlew --stop timed out after {GRADLE_STOP_TIMEOUT_SECONDS}s", flush=True)
+    kotlin_pids = kotlin_daemon_pids()
+    if kotlin_pids:
+        sent = _signal_pids(kotlin_pids, signal.SIGTERM)
+        if sent:
+            print(f"Sent SIGTERM to Kotlin daemon PIDs: {sent}", flush=True)
+    remaining_kotlin, remaining_gradle = _wait_for_daemons(KOTLIN_STOP_TIMEOUT_SECONDS, include_gradle=True)
+    if remaining_kotlin:
+        killed = _signal_pids(remaining_kotlin, signal.SIGKILL)
+        if killed:
+            print(f"Sent SIGKILL to Kotlin daemon PIDs: {killed}", flush=True)
+        _wait_for_daemons(KOTLIN_KILL_TIMEOUT_SECONDS, include_gradle=False)
+    if remaining_gradle:
+        remaining_gradle = gradle_daemon_pids()
+        if remaining_gradle:
+            print(f"Warning: Gradle daemon PIDs survived stop wait: {remaining_gradle}", flush=True)
 
 
 def run(args, log, expected=0):
@@ -40,13 +154,18 @@ def run(args, log, expected=0):
     return process.returncode
 
 
+def boot_device(udid):
+    command("xcrun", "simctl", "boot", udid)
+    command("xcrun", "simctl", "bootstatus", udid, "-b")
+
+
 @contextlib.contextmanager
-def device(label, runtime):
+def device(label, runtime, *, boot=True):
     name = f"Workeeper-app-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}-{label}"
     udid = command("xcrun", "simctl", "create", name, "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro", runtime)
     try:
-        command("xcrun", "simctl", "boot", udid)
-        command("xcrun", "simctl", "bootstatus", udid, "-b")
+        if boot:
+            boot_device(udid)
         yield udid
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False)
@@ -116,19 +235,21 @@ def exercise(role, runtime, build_root):
     evidence = APP / role
     evidence.mkdir()
     derived = build_root / role
-    with device(role, runtime) as udid, isolated_source(role):
-        observed_runtime = owned_simulator_runtime(udid, json.loads(command("xcrun", "simctl", "list", "-j")))
-        if role not in CONTROLS:
-            photo = build_root / "Workeeper-picker.png"
-            write_photo(photo)
-            command("xcrun", "simctl", "addmedia", udid, str(photo))
+    with device(role, runtime, boot=False) as udid, isolated_source(role):
         xcode = ["xcodebuild", "-project", PROJECT, "-scheme", "Workeeper", "-configuration", "Debug",
                  "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", str(derived),
                  "-parallel-testing-enabled", "NO"]
         embed = evidence / "build.log"
         run([*xcode, "WORKKEEPER_VERIFY_GRADLE=YES", "build-for-testing"], embed)
+        stop_build_daemons()
         log = embed.read_text()
         count = validate_embed(log)
+        boot_device(udid)
+        observed_runtime = owned_simulator_runtime(udid, json.loads(command("xcrun", "simctl", "list", "-j")))
+        if role not in CONTROLS:
+            photo = build_root / "Workeeper-picker.png"
+            write_photo(photo)
+            command("xcrun", "simctl", "addmedia", udid, str(photo))
         bundle = evidence / "Workeeper.xcresult"
         args = [*xcode, "-resultBundlePath", str(bundle.absolute())]
         control = CONTROLS.get(role)
@@ -198,6 +319,37 @@ def recovery(udid, evidence, derived):
     (evidence / "sentinel.json").write_text(json.dumps({"version": 87008, "sentinel": sentinel, "device": udid}))
 
 
+def exercise_replacements(runtime, build_root, evidence, tree, own_device):
+    from ios_replacement_crashes import trial
+
+    evidence.mkdir()
+    nonce = str(uuid.uuid4())
+    derived = build_root / "replacement"
+    with own_device("replacement-build", runtime, boot=False) as device_id:
+        xcode = ["xcodebuild", "-project", PROJECT, "-scheme", "Workeeper", "-configuration", "Debug",
+                 "-destination", f"platform=iOS Simulator,id={device_id}", "-derivedDataPath", str(derived),
+                 "-parallel-testing-enabled", "NO",
+                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WORKKEEPER_REPLACEMENT_FIXTURE",
+                 "WORKKEEPER_REPLACEMENT_FIXTURE=YES", "WORKKEEPER_VERIFY_GRADLE=YES", "build-for-testing"]
+        run(xcode, evidence / "build.log")
+    stop_build_daemons()
+    build_summary = validate_embed((evidence / "build.log").read_text())
+    products = derived / "Build/Products"
+    plan, = products.glob("*.xctestrun")
+    app = products / "Debug-iphonesimulator/Workeeper.app"
+    cases = {}
+    for point in ("Warm", "Prepared", "Renamed", "Committed", "Delivered"):
+        folder = evidence / point
+        folder.mkdir()
+        with own_device("replacement-" + point, runtime) as device_id:
+            cases[point] = trial(device_id, app, plan, folder, nonce, tree, point, views)
+        (folder / "case.json").write_text(json.dumps(cases[point], indent=2))
+        print(f"Installed {point} passed on {device_id}", flush=True)
+    record = {"nonce": nonce, "source_tree": tree, "build": build_summary, "cases": cases}
+    (evidence / "run.json").write_text(json.dumps(record, indent=2))
+    validate_replacement_archive(evidence, tree)
+
+
 def main():
     APP.mkdir(parents=True, exist_ok=False)
     prod = provenance("app")
@@ -211,6 +363,7 @@ def main():
         run(["./gradlew", ":verifyKmpMigrationContracts", ":exportKmpVerificationModel",
              "verifyKmpNativeTargets", *FLAGS], APP / "contracts.log")
         executed((APP / "contracts.log").read_text())
+        stop_build_daemons()
         initial = subprocess.check_output(["git", "diff", "--binary", "HEAD"])
         build_dirs = {Path(row["buildDirectory"]) for row in load_model()}
         scripts = command("git", "ls-files", "--", ":(glob)**/build.gradle.kts").splitlines()
@@ -220,6 +373,16 @@ def main():
             with separate_builds(root / (role + "-gradle"), build_dirs):
                 exercise(role, runtime, root)
             require(subprocess.check_output(["git", "diff", "--binary", "HEAD"]) == initial, "source tree changed")
+        with separate_builds(root / "replacement-gradle", build_dirs):
+            exercise_replacements(runtime, root, APP / "replacement", prod["source_tree"], device)
+            from ios_replacement_mutations import run_mutations
+            with device("replacement-controls", runtime) as udid:
+                nonce = str(uuid.uuid4())
+                os.environ.update(WORKEEPER_DATABASE_TEST_SIMULATOR=udid, WORKEEPER_INSTALL_EPOCH_NONCE=nonce,
+                                  SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_NONCE=nonce,
+                                  SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_LAUNCH="replacement-controls")
+                run_mutations(APP / "replacement-controls", prod["source_tree"])
+        require(subprocess.check_output(["git", "diff", "--binary", "HEAD"]) == initial, "source changed during replacement")
     paths = [p for p in APP.rglob("*") if p.is_file()] + [ROOT / "app-provenance.json", Path("gradle/kmp-native-identities.json")]
     receipt = {"role": "app", "valid": True, "provenance": prod,
                "files": inventory(paths, allowed_empty=empty_xcresult_payloads(APP)),

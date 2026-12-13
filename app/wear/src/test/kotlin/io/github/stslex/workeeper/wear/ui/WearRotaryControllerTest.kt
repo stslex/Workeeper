@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.wear.protocol.NumericField
 import io.github.stslex.workeeper.wear.runtime.ControllerAction
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -42,7 +41,7 @@ internal class WearRotaryControllerTest {
 
     @Test
     @DisplayName("rotary follows controller and editor focus without a recovery tap")
-    fun rotaryFollowsTheVisibleSurface() = runComposeUiTest {
+    fun rotaryFollowsTheVisibleSurface() = runWearComposeUiTest {
         val actions = mutableListOf<ControllerAction>()
         val active = fixture(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY)
             .copy(reps = 8, weightHundredthsKg = 10_000)

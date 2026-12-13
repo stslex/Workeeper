@@ -15,7 +15,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -46,7 +45,7 @@ import tech.apter.junit.jupiter.robolectric.RobolectricExtension
  * The tightest surviving gap is reported too. Adjacency is normal and must stay green; a run
  * whose closest pair is comfortably far apart would mean the gate never saw a hard case.
  *
- * GUARD: keep one `@Test` and one composition — a second `runComposeUiTest` in the same
+ * GUARD: keep one `@Test` and one composition — a second `runWearComposeUiTest` in the same
  * Robolectric sandbox hangs. See the v3 redesign spec §27.
  */
 @ExtendWith(RobolectricExtension::class)
@@ -57,7 +56,7 @@ internal class WearTextOverlapGateTest {
 
     @Test
     @DisplayName("no rendered text overlaps other rendered text, on both screens at both scales")
-    fun noRenderedTextOverlapsOtherRenderedText() = runComposeUiTest {
+    fun noRenderedTextOverlapsOtherRenderedText() = runWearComposeUiTest {
         val fixtures = SyntheticSurfaceFixtures.allKinds()
         val weighted = fixture(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY)
         var screen by mutableStateOf(WearScreen.SMALL_ROUND)

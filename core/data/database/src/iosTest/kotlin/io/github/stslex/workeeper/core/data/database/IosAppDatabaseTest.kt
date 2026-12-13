@@ -8,6 +8,7 @@ import androidx.sqlite.execSQL
 import io.github.stslex.workeeper.core.data.database.IosDatabaseTestSandbox.Companion.CURRENT_IDENTITY
 import io.github.stslex.workeeper.core.data.database.IosDatabaseTestSandbox.Companion.SENTINEL_NAME
 import io.github.stslex.workeeper.core.data.database.IosDatabaseTestSandbox.Companion.SENTINEL_UUID
+import io.github.stslex.workeeper.core.data.database.common.DatabaseAdmission
 import io.github.stslex.workeeper.core.data.database.di.DbCascadeBindingContainer
 import io.github.stslex.workeeper.core.data.database.tag.TagEntity
 import kotlinx.coroutines.Dispatchers
@@ -182,7 +183,11 @@ class IosAppDatabaseTest {
     @Test
     fun childWritesRollBackTogether(): Unit = iosDatabaseTest { sandbox ->
         sandbox.open { database ->
-            val runner = DbCascadeBindingContainer.provideDbTransitionRunner(database, Dispatchers.IO)
+            val runner = DbCascadeBindingContainer.provideDbTransitionRunner(
+                database,
+                Dispatchers.IO,
+                DatabaseAdmission.Unrestricted,
+            )
             val control = TagEntity(name = "precommitted")
             database.tagDao.insert(control)
             val trigger = RollbackTrigger()
@@ -211,7 +216,11 @@ class IosAppDatabaseTest {
     fun activeTagFlowObservesCommittedWrite(): Unit = iosDatabaseTest { sandbox ->
         sandbox.open { database ->
             coroutineScope {
-                val runner = DbCascadeBindingContainer.provideDbTransitionRunner(database, Dispatchers.IO)
+                val runner = DbCascadeBindingContainer.provideDbTransitionRunner(
+                    database,
+                    Dispatchers.IO,
+                    DatabaseAdmission.Unrestricted,
+                )
                 val emissions = Channel<List<TagEntity>>(Channel.UNLIMITED)
                 val collector = launch { database.tagDao.observeAll().collect { emissions.send(it) } }
                 try {

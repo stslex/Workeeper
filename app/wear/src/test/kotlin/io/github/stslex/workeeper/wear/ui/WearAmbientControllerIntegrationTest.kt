@@ -24,7 +24,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.core.wear.protocol.NumericField
 import io.github.stslex.workeeper.wear.R
 import io.github.stslex.workeeper.wear.ambient.WearAmbientController
@@ -46,7 +45,7 @@ import java.util.Locale
 internal class WearAmbientControllerIntegrationTest {
 
     @Test
-    fun ambientRetainsBothEditorsAndScrollButExpiryPreventsEditingOnWake() = runComposeUiTest {
+    fun ambientRetainsBothEditorsAndScrollButExpiryPreventsEditingOnWake() = runWearComposeUiTest {
         val actions = mutableListOf<ControllerAction>()
         val active = requireNotNull(SyntheticSurfaceFixtures.find(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY)).copy(
             reps = 8,

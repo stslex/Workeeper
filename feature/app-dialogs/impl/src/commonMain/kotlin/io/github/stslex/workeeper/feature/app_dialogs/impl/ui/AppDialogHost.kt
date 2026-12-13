@@ -16,6 +16,7 @@ import io.github.stslex.workeeper.feature.app_dialogs.impl.mvi.store.AppDialogSt
 @Composable
 fun AppDialogHost(
     factory: AppDialogGraph.Factory,
+    backupRecoveryToolsAvailable: Boolean = true,
 ) {
     val feature = remember(factory) { AppDialogFeature(factory) }
     val processor = feature.processor()
@@ -23,6 +24,7 @@ fun AppDialogHost(
     AppDialogHostContent(
         current = state.current,
         dateLabel = state.dateLabel,
+        backupRecoveryToolsAvailable = backupRecoveryToolsAvailable,
         onChoice = { choice -> processor.consume(Action.Choose(choice.dialog, choice.action)) },
     )
 }

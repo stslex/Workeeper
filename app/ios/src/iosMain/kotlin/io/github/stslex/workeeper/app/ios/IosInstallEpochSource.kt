@@ -106,7 +106,7 @@ private const val FILE_MODE = 0x180
 
 private fun randomInstallEpoch() = InstallEpoch(RestoreOwnerId(Uuid.random().toString()))
 
-private fun installEpochApplicationSupport(): NSURL = checkNotNull(
+internal fun installEpochApplicationSupport(): NSURL = checkNotNull(
     NSFileManager.defaultManager.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask)
         .firstOrNull() as? NSURL,
 ) { "Application Support is unavailable for the installation epoch" }

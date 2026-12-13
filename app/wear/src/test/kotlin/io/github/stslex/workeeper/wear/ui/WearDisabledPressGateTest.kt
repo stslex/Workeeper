@@ -14,7 +14,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.stslex.workeeper.wear.runtime.ControllerAction
 import io.github.stslex.workeeper.wear.runtime.RuntimeTestEnvironment
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -36,7 +35,7 @@ internal class WearDisabledPressGateTest {
 
     @Test
     @DisplayName("disabled button pixels stay fixed while held and enabled control accepts a touch")
-    fun pressDoesNotCompressTheDisabledLabel() = runComposeUiTest {
+    fun pressDoesNotCompressTheDisabledLabel() = runWearComposeUiTest {
         val active = requireNotNull(SyntheticSurfaceFixtures.find(SyntheticSurfaceFixtures.ACTIVE_BOUNDARY))
         // The blocked state comes from the mapper: a disconnected session, the way production reaches it.
         val blocked = RuntimeTestEnvironment().let { env ->
