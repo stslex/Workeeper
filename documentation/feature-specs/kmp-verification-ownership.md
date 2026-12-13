@@ -217,6 +217,22 @@ through its canonical import, including aliases. A locally declared receiver typ
 a same-name extension on another type. Rule tests also cover file-level suppression and ordinary
 factory injection. The existing shared-source rule and Android helper ABI retain their separate checks.
 
+## Current owners (post CI pipeline refactor)
+
+The build-logic migration and workflow consolidation documented in
+[ci-pipeline-refactor.md](ci-pipeline-refactor.md) moved the orchestration and JUnit/XML guards out
+of `.github/scripts/` into typed Gradle tasks and split release-only UI proofs out of PR CI:
+
+- **Typed Gradle verification tasks (`build-logic/convention`):**
+  - `CiVerificationConventionPlugin`: disables `UP-TO-DATE` and build-cache reuse for test, `Detekt`, `linkDebugTestIosArm64`, and `CiVerificationTask` executions under `-PciVerification=true`, clearing stale JUnit XML before each test run.
+  - `VerifyJUnitIdentitiesTask`: replaces `junit_identity.py`, `assert_kmp_ios_smoke.py`, `assert_mvi_host_identities.py`, and `assert_mvi_device_identities.py` (`verifyHostUnitTestFloor`, `:core:ui:mvi:verifyMviHostIdentities`, `:core:ui:mvi:verifyMviDeviceIdentities`, `:app:wear:verifyWearReleaseBoundaryIdentities`, and per-module `verifyIosSimulatorTestIdentities`).
+  - `VerifyKmpNativeRosterTask`, `VerifyKmpIosDeviceLinksTask`, and `ProveIosInstallEpochRelaunchTask`: replace `kmp_native_model.py`, `run_kmp_native.sh`, and `prove_ios_install_epoch_relaunch.py` (`verifyKmpNativeRoster`, `compileKmpIosDeviceTargets`, `verifyKmpIosSimulatorTests`, `verifyKmpIosDeviceLinks`, `:app:ios:proveIosInstallEpochRelaunch`).
+- **PR & `dev` verification (`android_build_unified.yml`):** runs three parallel Linux producers (`android-unit-tests`, `android-assembly-goldens`, `android-static-analysis`) under `Build and Unit Tests`, plus one `macos-26` `KMP iOS kit smoke` job (`verifyKmpIosSimulatorTests`, `compileKmpIosDeviceTargets`, and unbooted `xcodebuild build-for-testing` with `WORKKEEPER_CI_GRADLE=YES`).
+- **Release & manual iOS UI suite (`ios_ui_tests.yml`):** runs `verifyKmpIosDeviceLinks`, `prove_ios_install_epoch_sync.py`, and the slimmed installed-app UI + 5 replacement/crash scenarios (`run_ios_app.py`, using `iosApp/WorkeeperUITests/Fixtures/workeeper-picker.png`).
+- **Retired multi-VM replay/mutation scripts:** deleted (`kmp_native_evidence.py`, `download_kmp_native_evidence.cjs`, `ios_replacement_mutations.py`, `ios_replacement_results.py`, `ios_app_test_photo.py`).
+
+For current reproducible commands, see [testing.md](../testing.md#running-tests) and [ci-cd.md](../ci-cd.md).
+
 ### Review regression controls
 
 Each control ran on the published `aaf4320f` implementation and the corrected implementation

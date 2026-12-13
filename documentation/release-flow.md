@@ -143,8 +143,9 @@ Example: release 1.52.0 with code 53 gives phone `1.52.0 (53)` and watch `1.52.0
 
 | Workflow | Trigger | Role |
 |---|---|---|
-| `android_build_unified.yml` | push:master, pull_request, dispatch, **workflow_call** | Build + unit tests + detekt + lint. Reusable. |
-| `ui_tests.yml` | dispatch, **workflow_call** | Smoke / regression UI tests. Reusable. |
+| `android_build_unified.yml` | push:master,dev, pull_request, dispatch, **workflow_call** | Parallel Linux build + unit tests + detekt + lint + single macOS KMP iOS kit smoke. Reusable. |
+| `ui_tests.yml` | schedule, dispatch, **workflow_call** | Android Smoke / regression UI tests. Reusable. |
+| `ios_ui_tests.yml` | dispatch, **workflow_call** | Release-only iOS installed-app UI tests, 5 replacement/crash scenarios, 21 device links & sync proof. Reusable. |
 | `cut_release.yml` | dispatch (mode: release \| hotfix) | Creates release branch, bumps version, opens PR to master. |
 | `deploy_prod.yml` | dispatch (must be on release/* branch) | Build + UI tests + Play upload + tag + merge PR, then the Wear delivery. Orchestrates the others. |
 | `android_deploy_wear.yml` | **workflow_call** from `deploy_prod.yml`; dispatch on a `release-v.X.Y.Z` tag | Wear bundle of the same release to the Wear OS internal testing track. Dispatch is the recovery path and works only once the file is on `master`. |
@@ -192,7 +193,7 @@ Triggered when there are merged features in `dev` ready to ship.
       - **PR lookup**: finds the open release PR, exposes its number as `needs.guard.outputs.pr_number`.
       - **Release PR check**: `release_pr_guard.py` reads the PR with `PUSH_TOKEN` and fails unless it can merge at the pinned SHA: `mergeable` is `MERGEABLE`, `mergeStateStatus` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, and its head is the pinned SHA. While GitHub has not computed it (`UNKNOWN`), the step reads the PR again, up to 6 times, 10 s apart. The deploy job runs the same check again right before the upload (step 5), which catches a push to the release branch, or a rule change, during the build and UI tests. A failure stops the release with nothing uploaded (§8.11).
    2. Calls `android_build_unified.yml` (workflow_call) on the pinned SHA.
-   3. Calls `ui_tests.yml` with `test_suite: smoke` (skippable via `skip_ui_tests` input) on the pinned SHA.
+   3. Calls `ui_tests.yml` with `test_suite: smoke` and `ios_ui_tests.yml` (each skippable via `skip_ui_tests`) on the pinned SHA.
    4. Stops at the `production` GitHub Environment for manual approval (required reviewer = developer).
    5. After approval: builds and signs the phone release bundle, asserts its identity with the [bundle identity gate](ci-cd.md#bundle-identity-gate), checks the store listing for Play Console edits (§8.10), and uploads that exact AAB to Play via fastlane.
    6. Generates Play changelog from previous release tag to HEAD.
@@ -328,9 +329,17 @@ jobs:
       ref: ${{ needs.guard.outputs.sha }}
     secrets: inherit
 
+  ios_ui_tests:
+    needs: [guard, build]
+    if: ${{ !inputs.skip_ui_tests }}
+    uses: ./.github/workflows/ios_ui_tests.yml
+    with:
+      ref: ${{ needs.guard.outputs.sha }}
+    secrets: inherit
+
   deploy:
-    needs: [guard, build, ui_tests]
-    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') }}
+    needs: [guard, build, ui_tests, ios_ui_tests]
+    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') && (needs.ios_ui_tests.result == 'success' || needs.ios_ui_tests.result == 'skipped') }}
     environment: production    # required reviewer gate
     # ... fastlane deploy + tag + gh pr merge --match-head-commit <pinned-sha>
 
@@ -352,9 +361,9 @@ jobs:
 
 `skip_ui_tests=true` is for retries where the developer has verified UI tests are healthy in a prior run and the deploy step itself failed. It is a new workflow run (not a re-run), so `build` will execute again. This is intentional: the build is fast and ensures we're deploying the exact current branch state.
 
-`skip_buid_checks=true` skips `build` the same way, for a retry after a build that passed in a prior run. `ui_tests` needs `build`, so a skipped build skips the UI tests too, whatever `skip_ui_tests` says.
+`skip_buid_checks=true` skips `build` the same way, for a retry after a build that passed in a prior run. `ui_tests` and `ios_ui_tests` need `build`, so a skipped build skips both UI test workflows too, whatever `skip_ui_tests` says.
 
-`deploy` runs under `always()` so that a `build` or `ui_tests` skipped by its input does not skip it, and it accepts their `skipped` result. A failed or cancelled guard produces the same picture, because both jobs need the guard and are skipped with it. So `deploy` also requires `needs.guard.result == 'success'`. Without it, a failed guard reads as two requested skips. Run 38878876601 (2026-10-16) was that case. The guard stopped on a `BLOCKED` release PR (§8.11), `deploy` started anyway with nothing built or tested, and only its own release PR check before the upload stopped it. The gap opened when `skip_buid_checks` (e5651e58) widened `build == 'success'` to `success || skipped`.
+`deploy` runs under `always()` so that a `build`, `ui_tests`, or `ios_ui_tests` skipped by its input does not skip it, and it accepts their `skipped` result. A failed or cancelled guard produces the same picture, because those jobs need the guard and are skipped with it. So `deploy` also requires `needs.guard.result == 'success'`. Without it, a failed guard reads as requested skips. Run 38878876601 (2026-10-16) was that case. The guard stopped on a `BLOCKED` release PR (§8.11), `deploy` started anyway with nothing built or tested, and only its own release PR check before the upload stopped it. The gap opened when `skip_buid_checks` (e5651e58) widened `build == 'success'` to `success || skipped`.
 
 For partial re-runs that don't change inputs (e.g., deploy step crashed on a transient error and you just want to retry it), use GitHub's native "Re-run failed jobs" UI button. This re-uses the existing run's results for upstream jobs.
 

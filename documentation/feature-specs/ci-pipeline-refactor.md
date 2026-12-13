@@ -231,6 +231,7 @@ Fixture files:
 1. **`:exportKmpVerificationModel` stays macOS-only:** `KmpLibraryConventionPlugin.registerVerificationExport` returns early off macOS because `KotlinNativeSimulatorTest.executable` and `linkDebugTestIosArm64` live on Apple hosts. Linux runs `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster`; macOS runs `:exportKmpVerificationModel` as well.
 2. **Removed `execute_unit_tests` `workflow_dispatch` input:** Under `-PciVerification=true`, CI test execution is unconditionally non-cached (`UP-TO-DATE` and build-cache disabled), making a separate toggle redundant.
 3. **Retained weekly `schedule` in `ui_tests.yml`:** The Monday 05:00 UTC `schedule` trigger (pinned to `dev`) never runs on PRs or `dev` pushes and bounds UI assertion rot at 7 days; kept intact pending maintainer review.
+4. **Store-only PR host unit test floor (`386` suites / `3,043` testcases):** Prior repository counts of `3,319+` (`3,403` measured at baseline) included both Wear flavors (`dev` + `store`). On PRs, `android-unit-tests` passes `-PwearUnitTestFlavors=store`, yielding `386` fresh suites (`3,043` testcases across `testDebugUnitTest`, `:core:wear-protocol:test`, and `:app:wear:verifyEmulatorAcceptanceRunner`); `gradle/verification/host-unit-test-floor.json` enforces that exact fresh floor while ignoring stale cross-flavor XML (`ignoreStale = true`). Pushes to `dev`/`master` continue to execute both Wear flavors (~`3,400+` testcases).
 
 ---
 

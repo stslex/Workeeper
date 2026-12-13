@@ -1009,13 +1009,14 @@ The real graph case presents A's existing dialog preferences to an independently
 checks the cleared keys and preserved theme, then publishes and dismisses B's own dialog. It uses
 the process-cached DataStore provider and never copies or unlinks live preferences.
 
-`prove_ios_install_epoch_relaunch.py` runs the exact public-path case in two sequential Native
-processes using the same simulator executable. Its logs and JSON receipts live in
-`app/ios/build/install-epoch-relaunch/`, outside the full-suite XML. The Native oracle checks their
-freshness, invocations, exact passing case, run nonce, distinct launch IDs/PIDs, simulator identity,
-canonical path and equal file digests. These executions prove ordinary process-exit persistence;
-device links, physical-device execution, power-loss durability and actual backup transfer remain
-separate evidence. See [Phase 7.20C](feature-specs/kmp-phase-7-20c-ios-install-epoch.md#p0-and-native-acceptance).
+`:app:ios:proveIosInstallEpochRelaunch` (`ProveIosInstallEpochRelaunchTask` in `build-logic/convention`)
+runs the exact public-path case in two sequential Native processes using `:app:ios`'s linked
+simulator executable. Its logs and JSON receipts live in `app/ios/build/install-epoch-relaunch/`,
+outside the full-suite XML. It checks receipt freshness, invocations, exact passing case, run nonce,
+distinct launch IDs/PIDs, simulator identity, canonical path, and equal file digests. These
+executions prove ordinary process-exit persistence; device links, physical-device execution,
+power-loss durability, and actual backup transfer remain separate evidence. See
+[Phase 7.20C](feature-specs/kmp-phase-7-20c-ios-install-epoch.md#p0-and-native-acceptance).
 
 #### Shared string resolver
 
@@ -1781,43 +1782,41 @@ cross-module P0 probe distinguishes four tagged dispatcher instances and checks 
 From the project root:
 
 ```bash
+# Convention build checks (requires ANDROID_HOME on macOS/Linux)
+./gradlew -p build-logic :convention:check --rerun-tasks --no-build-cache --console=plain
+
 # Unit tests (JVM, fast; on KMP modules the alias fans out to testAndroidHostTest).
 # Needs python3 on PATH: the Wear alias also runs :app:wear:verifyEmulatorAcceptanceRunner, the
 # acceptance parser suite with its exact 65-test identity inventory (run_parser_tests.py).
-./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest verifyHostUnitTestFloor -PciVerification=true
 
-# Shared MVI Android-host tests plus exact JUnit identities
-mkdir -p build/kmp-verification
-touch build/kmp-verification/mvi-host-test-start
-./gradlew :core:ui:mvi:testAndroidHostTest --rerun-tasks --no-build-cache --no-configuration-cache
-python3 .github/scripts/assert_mvi_host_identities.py
+# Shared MVI Android-host tests plus exact JUnit identities (typed Gradle task)
+./gradlew :core:ui:mvi:testAndroidHostTest :core:ui:mvi:verifyMviHostIdentities -PciVerification=true --console=plain
 
-# Native tests for the 21 required modules on macOS
-G=(--rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain)
-./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel "${G[@]}"
+# Native simulator suite, roster, 1,039+ exact JUnit identities, 2-process epoch proof, and
+# cacheable iosArm64 device compilation for the 21 required modules on macOS
+./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true --console=plain
 : "${WORKEEPER_DATABASE_TEST_SIMULATOR:?owned test simulator required}"
 export WORKEEPER_INSTALL_EPOCH_NONCE="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 export SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_NONCE="$WORKEEPER_INSTALL_EPOCH_NONCE"
 export SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_LAUNCH=full-suite
-bash .github/scripts/run_kmp_native.sh simulator
-epoch_binary="$(python3 .github/scripts/kmp_native_model.py epoch-binary)"
-python3 .github/scripts/prove_ios_install_epoch_relaunch.py \
-  --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR" --nonce "$WORKEEPER_INSTALL_EPOCH_NONCE" \
-  --binary "$epoch_binary" --marker build/kmp-verification/native-test-start
+./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets -PciVerification=true --build-cache --continue --console=plain
+
+# Release/manual iOS checks: DYLD sync proof + 21 fresh iosArm64 device links checked via vtool
 python3 .github/scripts/prove_ios_install_epoch_sync.py \
   --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
-python3 .github/scripts/assert_kmp_ios_smoke.py
+./gradlew verifyKmpIosDeviceLinks -PciVerification=true --build-cache --continue --console=plain
 
-# Link the same 21 modules for IOS devices and inspect the fresh executables.
-bash .github/scripts/run_kmp_native.sh device
-python3 .github/scripts/kmp_native_model.py check-device
+# Compile-only iOS app + XCTest/XCUITest check (zero booted simulators)
+xcodebuild build-for-testing -project iosApp/Workeeper.xcodeproj -scheme Workeeper \
+  -destination 'generic/platform=iOS Simulator' EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES
 
-# Focused MVI device cases plus exact JUnit identities
+# Focused MVI device cases plus exact JUnit identities (emulator required)
+mkdir -p build/kmp-verification
 touch build/kmp-verification/mvi-device-test-start
 ./gradlew :core:ui:mvi:connectedAndroidDeviceTest \
-  -Pandroid.testInstrumentationRunnerArguments.annotation=io.github.stslex.workeeper.core.ui.test.annotations.Smoke \
-  --rerun-tasks --no-build-cache --no-configuration-cache
-python3 .github/scripts/assert_mvi_device_identities.py
+  -Pandroid.testInstrumentationRunnerArguments.annotation=io.github.stslex.workeeper.core.ui.test.annotations.Smoke
+./gradlew :core:ui:mvi:verifyMviDeviceIdentities -PciVerification=true --console=plain
 
 # Every UI test in every module (slow; emulator required)
 ./gradlew connectedDebugAndroidTest
@@ -1861,12 +1860,7 @@ in [ci-cd.md](ci-cd.md).
 
 ## CI behavior
 
-- **Unit tests run on every PR and on pushes to `master` and `dev`** as part of
-  `android_build_unified.yml`; a push whose changed files are all Markdown skips the workflow.
-- **UI tests do not gate PRs.** The `ui_tests.yml` workflow runs weekly (Mondays
-  05:00 UTC, against `dev`; the cron only evaluates from the default branch, so it
-  activates once the workflow reaches `master` with a release) and on manual dispatch
-  with a `smoke` / `regression` / `all` selector. They do not block PR merges. Run them
-  locally before opening a PR that touches Compose code.
+- **Unit tests and iOS simulator/compile checks run unconditionally on every PR and on pushes to `master` and `dev`** via `android_build_unified.yml` (no path filters). Under `-PciVerification=true`, Gradle keeps compilation cacheable while disabling `UP-TO-DATE` and build-cache reuse on every test and verification task.
+- **UI tests run only on release and manual/scheduled runs, never on PRs or `dev` merges.** `ui_tests.yml` runs on a weekly schedule (`dev`), manual dispatch, and `android_deploy_prod.yml`; `ios_ui_tests.yml` runs on manual dispatch and `android_deploy_prod.yml`. Run UI suites locally when changing Compose or Swift UI behavior.
 
 See [ci-cd.md](ci-cd.md) for the full pipeline.
