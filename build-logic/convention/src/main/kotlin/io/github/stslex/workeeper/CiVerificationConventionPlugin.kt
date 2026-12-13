@@ -47,6 +47,10 @@ class CiVerificationConventionPlugin : Plugin<Project> {
                     this.clock.set(clock)
                     usesService(clock)
                 }
+                tasks.withType(VerifyKmpIosDeviceLinksTask::class.java).configureEach {
+                    this.clock.set(clock)
+                    usesService(clock)
+                }
                 tasks.configureEach {
                     if (this is CiVerificationTask) {
                         neverReuseOutputs()

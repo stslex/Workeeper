@@ -1,3 +1,6 @@
+import io.github.stslex.workeeper.KmpNativeVerification
+import io.github.stslex.workeeper.VerifyKmpIosDeviceLinksTask
+import io.github.stslex.workeeper.VerifyKmpNativeRosterTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
@@ -10,6 +13,8 @@ class KmpVerificationConventionPlugin : Plugin<Project> {
             require(this == rootProject) { "Apply KMP verification to the root project" }
             pluginManager.apply(KmpResourceVerificationPlugin::class.java)
             val iosHostBoundary = registerIosHostDependencyBoundary()
+            val modulesList = nativeModules().toList()
+
             tasks.register("verifyKmpMigrationContracts") {
                 dependsOn(iosHostBoundary)
                 dependsOn("verifyKmpResourceContracts")
@@ -31,9 +36,9 @@ class KmpVerificationConventionPlugin : Plugin<Project> {
                     dependsOn("$module:verifyKmpDependencyEdges")
                 }
             }
-            tasks.register("exportKmpVerificationModel", ExportKmpVerificationModel::class.java) {
+            val exportModelTask = tasks.register("exportKmpVerificationModel", ExportKmpVerificationModel::class.java) {
                 group = "verification"
-                val modules = nativeModules().map { name -> ":$name" }
+                val modules = modulesList.map { name -> ":$name" }
                 requiredModules.set(modules)
                 for (module in modules) {
                     val required = findProject(module)
@@ -42,6 +47,48 @@ class KmpVerificationConventionPlugin : Plugin<Project> {
                     moduleModels.from(required.layout.buildDirectory.file("kmp-verification/module.json"))
                 }
                 output.set(layout.buildDirectory.file("kmp-verification/model.json"))
+            }
+
+            val rosterTask = tasks.register("verifyKmpNativeRoster", VerifyKmpNativeRosterTask::class.java) {
+                group = "verification"
+                description =
+                    "Verifies that every KMP module with Native tests is declared in $KMP_NATIVE_IDENTITIES."
+                rosterFile.set(layout.projectDirectory.file(KMP_NATIVE_IDENTITIES))
+            }
+            gradle.projectsEvaluated {
+                rosterTask.configure {
+                    evaluatedKmpModules.set(
+                        subprojects
+                            .filter { it.pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform") }
+                            .associate { subproject ->
+                                subproject.path.removePrefix(":") to
+                                    KmpNativeVerification.hasNativeTests(subproject.projectDir)
+                            },
+                    )
+                }
+            }
+
+            tasks.register("compileKmpIosDeviceTargets") {
+                group = "verification"
+                description = "Compiles iosArm64 targets across all KMP Native roster modules."
+                dependsOn(modulesList.map { name -> ":$name:compileKotlinIosArm64" })
+            }
+
+            tasks.register("verifyKmpIosSimulatorTests") {
+                group = "verification"
+                description = "Runs all KMP iOS simulator suites, identity checks, and 2-process epoch proof."
+                dependsOn(rosterTask, exportModelTask)
+                dependsOn(modulesList.map { name -> ":$name:verifyIosSimulatorTestIdentities" })
+                dependsOn(":app:ios:proveIosInstallEpochRelaunch")
+            }
+
+            tasks.register("verifyKmpIosDeviceLinks", VerifyKmpIosDeviceLinksTask::class.java) {
+                group = "verification"
+                description = "Links and verifies all KMP iosArm64 test binaries with vtool."
+                dependsOn(exportModelTask)
+                dependsOn(modulesList.map { name -> ":$name:linkDebugTestIosArm64" })
+                modelFile.set(exportModelTask.flatMap { it.output })
+                repositoryRoot.set(layout.projectDirectory)
             }
         }
     }

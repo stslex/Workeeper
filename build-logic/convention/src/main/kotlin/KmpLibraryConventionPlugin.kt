@@ -4,8 +4,13 @@ import AppExt.findVersionInt
 import AppExt.libs
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import io.github.stslex.workeeper.CiVerificationConventionPlugin
+import io.github.stslex.workeeper.ProveIosInstallEpochRelaunchTask
 import io.github.stslex.workeeper.VerifyJUnitIdentitiesTask
+import io.github.stslex.workeeper.ciInvocationClock
 import io.github.stslex.workeeper.configureLintOptions
+import io.github.stslex.workeeper.iosSimulatorSerial
+import io.github.stslex.workeeper.isCiVerification
+import io.github.stslex.workeeper.neverReuseOutputs
 import io.gitlab.arturbosch.detekt.extensions.DetektExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -55,6 +60,7 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             registerSourceOwnership(kmpExtension)
             registerKmpDependencyEdges()
             registerVerificationExport()
+            configureNativeCiExecution()
             rootProject.pluginManager.apply(CiVerificationConventionPlugin::class.java)
             if (path == ":app:common") {
                 rootProject.pluginManager.apply(KmpVerificationConventionPlugin::class.java)
@@ -111,6 +117,48 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             deviceLinkTask.set(link.path)
             deviceBinary.set(link.outputFile.get().relativeTo(root).invariantSeparatorsPath)
             output.set(layout.buildDirectory.file("kmp-verification/module.json"))
+        }
+        val simulator = tasks.named("iosSimulatorArm64Test", KotlinNativeSimulatorTest::class.java).get()
+        val rosterKey = module.removePrefix(":")
+        tasks.register("verifyIosSimulatorTestIdentities", VerifyJUnitIdentitiesTask::class.java) {
+            group = "verification"
+            description = "Verifies exact KMP iOS simulator test identities."
+            gateName.set("native gate ($rosterKey)")
+            rosterFile.set(rootProject.layout.projectDirectory.file(KMP_NATIVE_IDENTITIES))
+            rosterModule.set(rosterKey)
+            classnamePrefix.set("iosSimulatorArm64Test.")
+            nameSuffix.set("[iosSimulatorArm64]")
+            resultDirectories.from(simulator.reports.junitXml.outputLocation.get().asFile)
+            dependsOn("iosSimulatorArm64Test")
+        }
+        if (module == ":app:ios") {
+            val serial = rootProject.iosSimulatorSerial()
+            tasks.register("proveIosInstallEpochRelaunch", ProveIosInstallEpochRelaunchTask::class.java) {
+                group = "verification"
+                description = "Proves installation epoch persists across two sequential simulator processes."
+                binaryFile.set(simulator.executable)
+                outputDirectory.set(layout.buildDirectory.dir("install-epoch-relaunch"))
+                simulatorUdid.set(providers.environmentVariable("WORKEEPER_DATABASE_TEST_SIMULATOR"))
+                installNonce.set(providers.environmentVariable("WORKEEPER_INSTALL_EPOCH_NONCE"))
+                usesService(serial)
+                dependsOn("linkDebugTestIosSimulatorArm64")
+                mustRunAfter("iosSimulatorArm64Test")
+            }
+        }
+    }
+
+    private fun Project.configureNativeCiExecution() {
+        val serial = rootProject.iosSimulatorSerial()
+        tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+            usesService(serial)
+        }
+        if (rootProject.isCiVerification()) {
+            val clock = rootProject.ciInvocationClock()
+            tasks.withType<KotlinNativeLink>().matching { it.name == "linkDebugTestIosArm64" }.configureEach {
+                neverReuseOutputs()
+                usesService(clock)
+                doFirst { clock.get() }
+            }
         }
     }
 
