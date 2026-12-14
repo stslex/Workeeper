@@ -140,20 +140,95 @@ class KmpNativeVerificationTest {
     @Test
     fun verifyKmpNativeRosterFailsWhenModuleWithCommonTestIsMissingFromRoster() {
         setupRosterFixture()
-        val result = GradleRunner.create()
+        val task = ":verifyKmpNativeRoster"
+        val roster = fixture.resolve("gradle/kmp-native-identities.json")
+        val complete = roster.readBytes()
+        assertEquals(TaskOutcome.SUCCESS, runner(task).build().task(task)?.outcome)
+        try {
+            roster.writeText("""{"app:common":{"pkg.CommonTest":["passes"]}}""")
+            val result = runner(task).buildAndFail()
+            assertEquals(TaskOutcome.FAILED, result.task(task)?.outcome, result.output)
+            assertTrue(result.output.contains("app:missing"), result.output)
+        } finally {
+            roster.writeBytes(complete)
+        }
+        assertEquals(TaskOutcome.SUCCESS, runner(task).build().task(task)?.outcome)
+    }
+
+    @Test
+    fun iosPrGraphRejectsMissingCompilesAndTransitiveRuntimeDependencies() {
+        setupGraphFixture()
+        val pr = ":compileKmpIosPrChecks"
+        val full = ":verifyKmpIosSimulatorTests"
+        val device = ":compileKmpIosDeviceTargets"
+        val modules = listOf(":app:ios", ":kit")
+        val commonTasks = setOf(":verifyKmpNativeRoster", ":exportKmpVerificationModel", device) +
+            modules.flatMap { listOf("$it:compileKotlinIosArm64", "$it:exportKmpProjectVerificationModel") }
+        val compiles = modules.map { "$it:compileTestKotlinIosSimulatorArm64" }
+        val runtime = modules.flatMap {
+            listOf("$it:linkDebugTestIosSimulatorArm64", "$it:iosSimulatorArm64Test", "$it:verifyIosSimulatorTestIdentities")
+        }
+        fun graph(vararg tasks: String): Set<String> {
+            val output = runner(*tasks, "--dry-run").build().output
+            return output.lineSequence().filter { it.startsWith(':') && it.endsWith(" SKIPPED") }
+                .map { it.substringBefore(' ') }.toSet()
+        }
+
+        assertEquals(commonTasks + compiles + pr, graph(pr))
+        assertEquals(commonTasks + compiles + runtime + ":app:ios:proveIosInstallEpochRelaunch" + full, graph(full, device))
+        val missing = runner(pr, "--dry-run", "-x", ":kit:compileTestKotlinIosSimulatorArm64").buildAndFail()
+        assertTrue(missing.output.contains("Missing or disabled iOS PR tasks: [:kit:compileTestKotlinIosSimulatorArm64]"))
+
+        val kit = fixture.resolve("kit/build.gradle.kts")
+        val original = kit.readBytes()
+        try {
+            kit.appendText("\ntasks.named(\"compileKotlinIosArm64\") { dependsOn(\"iosSimulatorArm64Test\") }\n")
+            val unexpected = runner(pr, "--dry-run").buildAndFail()
+            assertTrue(unexpected.output.contains("Unexpected iOS PR runtime tasks:"), unexpected.output)
+            assertTrue(unexpected.output.contains(":kit:iosSimulatorArm64Test"), unexpected.output)
+        } finally {
+            kit.writeBytes(original)
+        }
+        assertEquals(commonTasks + compiles + pr, graph(pr))
+    }
+
+    private fun runner(vararg arguments: String): GradleRunner =
+        GradleRunner.create()
             .withProjectDir(fixture)
             .withGradleInstallation(File(System.getProperty("workeeper.gradleInstallation")))
             .withPluginClasspath()
             .withArguments(
-                "verifyKmpNativeRoster",
-                "--no-configuration-cache",
-                "--full-stacktrace",
-                "--console=plain",
+                *arguments, "-PciVerification=true", "--rerun-tasks", "--no-build-cache",
+                "--no-configuration-cache", "--full-stacktrace", "--console=plain",
             )
-            .buildAndFail()
 
-        assertEquals(TaskOutcome.FAILED, result.task(":verifyKmpNativeRoster")?.outcome, result.output)
-        assertTrue(result.output.contains("app:missing"), result.output)
+    private fun setupGraphFixture() {
+        fixture.resolve("settings.gradle.kts").writeText("""include(":app:ios", ":kit")""")
+        fixture.resolve("build.gradle.kts").writeText(
+            """
+            plugins { id("workeeper.kmp.library") apply false }
+            apply<KmpVerificationConventionPlugin>()
+            """.trimIndent(),
+        )
+        fixture.resolve("gradle").apply { mkdir() }.resolve("kmp-native-identities.json").writeText(
+            """{"app:ios":{"pkg.AppTest":["passes"]},"kit":{"pkg.KitTest":["passes"]}}""",
+        )
+        // Stand in for Apple-only terminal tasks on Linux. Test the production aggregate and its resolved edges.
+        for (module in listOf("app/ios", "kit")) {
+            fixture.resolve(module).apply { mkdirs() }.resolve("build.gradle.kts").writeText(
+                """
+                tasks.register("exportKmpProjectVerificationModel")
+                tasks.register("compileKotlinIosArm64")
+                tasks.register("compileTestKotlinIosSimulatorArm64")
+                tasks.register("linkDebugTestIosSimulatorArm64") { dependsOn("compileTestKotlinIosSimulatorArm64") }
+                tasks.register("iosSimulatorArm64Test") { dependsOn("linkDebugTestIosSimulatorArm64") }
+                tasks.register("verifyIosSimulatorTestIdentities") { dependsOn("iosSimulatorArm64Test") }
+                if (path == ":app:ios") {
+                    tasks.register("proveIosInstallEpochRelaunch") { dependsOn("linkDebugTestIosSimulatorArm64") }
+                }
+                """.trimIndent(),
+            )
+        }
     }
 
     private fun setupRosterFixture() {
@@ -167,6 +242,9 @@ class KmpNativeVerificationTest {
             {
               "app:common": {
                 "pkg.CommonTest": ["passes"]
+              },
+              "app:missing": {
+                "pkg.OtherTest": ["passes"]
               }
             }
             """.trimIndent(),

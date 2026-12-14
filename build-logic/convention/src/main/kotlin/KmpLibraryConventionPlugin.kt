@@ -149,10 +149,18 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
 
     private fun Project.configureNativeCiExecution() {
         val serial = rootProject.iosSimulatorSerial()
+        val ci = rootProject.isCiVerification()
+        val ownedDevice = if (ci) providers.environmentVariable("WORKEEPER_DATABASE_TEST_SIMULATOR").orNull else null
         tasks.withType<KotlinNativeSimulatorTest>().configureEach {
             usesService(serial)
+            if (ownedDevice != null) {
+                require(ownedDevice.isNotBlank()) { "Empty WORKEEPER_DATABASE_TEST_SIMULATOR" }
+                device.set(ownedDevice)
+                standalone.set(false)
+                environment("SIMCTL_CHILD_WORKEEPER_DATABASE_TEST_SIMULATOR", ownedDevice)
+            }
         }
-        if (rootProject.isCiVerification()) {
+        if (ci) {
             val clock = rootProject.ciInvocationClock()
             tasks.withType<KotlinNativeLink>().matching { it.name == "linkDebugTestIosArm64" }.configureEach {
                 neverReuseOutputs()

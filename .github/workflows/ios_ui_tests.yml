@@ -34,6 +34,9 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
+      - name: Report iOS UI checkout
+        run: git rev-parse HEAD 'HEAD^{tree}'
+
       - name: Select Xcode 26.6 and assert the simulator runtime
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
@@ -98,26 +101,11 @@ jobs:
           ./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64
           -PciVerification=true --build-cache --continue --console=plain
 
-      - name: Provision an owned simulator for epoch sync proof
+      - name: Observe real Native epoch synchronization on an owned simulator
         shell: bash
         run: |
-          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and ".iOS-" in r["identifier"]]; print(max(rs, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')"
-          device="$(xcrun simctl create "Workeeper-sync-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
-          echo "WORKEEPER_DATABASE_TEST_SIMULATOR=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-
-      - name: Observe real Native epoch synchronization
-        run: >
-          python3 .github/scripts/prove_ios_install_epoch_sync.py
-          --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
-
-      - name: Remove the owned sync-proof simulator
-        if: always() && env.WORKEEPER_DATABASE_TEST_SIMULATOR != ''
-        shell: bash
-        run: |
-          xcrun simctl shutdown "$WORKEEPER_DATABASE_TEST_SIMULATOR" || true
-          xcrun simctl delete "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+          source .github/scripts/with_ios_simulator.sh
+          python3 .github/scripts/prove_ios_install_epoch_sync.py --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
 
       - name: Run installed-app UI suite and Phase 9 crash/replacement scenarios
         run: python3 .github/scripts/run_ios_app.py
@@ -130,5 +118,5 @@ jobs:
           path: |
             build/kmp-verification/installed/**
             app/ios/build/install-epoch-sync/**
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30

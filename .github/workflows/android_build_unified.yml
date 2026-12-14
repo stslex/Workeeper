@@ -34,7 +34,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Decrypt keystore
         env:
@@ -218,7 +218,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Decrypt keystore
         env:
@@ -348,7 +348,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Decrypt keystore
         env:
@@ -448,7 +448,10 @@ jobs:
         run: python3 documentation/personal_data_gate.py -v
 
       - name: Run CI script unit tests
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        run: |
+          bash .github/scripts/test_ios_products.sh
+          bash .github/scripts/test_ios_simulator.sh
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
       - name: Upload detekt reports
         uses: actions/upload-artifact@v4
@@ -510,7 +513,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Decrypt keystore
         env:
@@ -625,22 +628,38 @@ jobs:
     name: KMP iOS kit smoke
     runs-on: macos-26
     timeout-minutes: 120
+    env:
+      DIRECT_WORKFLOW: ${{ github.repository }}/.github/workflows/android_build_unified.yml@${{ github.ref }}
 
     steps:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
-      - name: Select Xcode 26.6 and assert the simulator runtime
+      - name: Select iOS verification and report checkout
+        id: selector
+        env:
+          TARGET: ${{ github.event.pull_request.base.ref || github.ref }}
+          MODE: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.number &&
+                github.event.pull_request.base.ref == 'dev' && github.base_ref == 'dev' &&
+                github.event.pull_request.head.sha && github.workflow_ref == env.DIRECT_WORKFLOW &&
+                inputs.ref == '' && 'compile-only' || 'full' }}
+        run: |
+          # Actions string comparisons ignore case, while Git refs are case-sensitive.
+          if [[ "$TARGET" != dev || "$GITHUB_BASE_REF" != dev ]]; then MODE=full; fi
+          sha="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          printf 'event=%s target=%s mode=%s sha=%s tree=%s\n' "$GITHUB_EVENT_NAME" "$TARGET" "$MODE" "$sha" "$tree"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+      - name: Select Xcode 26.6
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           xcode_version="$(xcodebuild -version)"
           printf '%s\n' "$xcode_version"
           grep -q "Xcode 26.6" <<< "$xcode_version"
-          simulator_runtimes="$(xcrun simctl list runtimes)"
-          printf '%s\n' "$simulator_runtimes"
-          grep -q "iOS" <<< "$simulator_runtimes"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -691,57 +710,48 @@ jobs:
             echo "keyPassword=ci-smoke-pass"
           } > keystore.properties
 
-      - name: Provision an owned database simulator
+      - name: Compile Native tests and device targets without a simulator
+        if: ${{ steps.selector.outputs.mode == 'compile-only' }}
+        run: |
+          booted="$(xcrun simctl list devices booted)"
+          printf '%s\n' "$booted"
+          if grep -q '(Booted)' <<< "$booted"; then exit 1; fi
+          ./gradlew :compileKmpIosPrChecks -PciVerification=true --build-cache \
+            --no-configuration-cache --continue --full-stacktrace --console=plain
+
+      - name: Run Native tests and epoch proof on an owned simulator and compile device targets
+        id: native
+        if: ${{ steps.selector.outputs.mode != 'compile-only' }}
         shell: bash
         run: |
-          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and ".iOS-" in r["identifier"]]; print(max(rs, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')"
-          device="$(xcrun simctl create "Workeeper-database-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
-          nonce="$(python3 -c 'import uuid; print(uuid.uuid4())')"
-          {
-            echo "WORKEEPER_DATABASE_TEST_SIMULATOR=$device"
-            echo "WORKEEPER_INSTALL_EPOCH_NONCE=$nonce"
-            echo "SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_NONCE=$nonce"
-            echo "SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_LAUNCH=full-suite"
-          } >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-
-      - name: Run Native simulator tests, identity checks, epoch proof, and compile iosArm64 targets
-        run: >
-          ./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets
-          -PciVerification=true --build-cache --continue --full-stacktrace --console=plain
-
-      - name: Remove the owned database simulator
-        if: always() && env.WORKEEPER_DATABASE_TEST_SIMULATOR != ''
-        shell: bash
-        run: |
-          xcrun simctl shutdown "$WORKEEPER_DATABASE_TEST_SIMULATOR" || true
-          xcrun simctl delete "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+          source .github/scripts/with_ios_simulator.sh
+          ./gradlew :verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets -PciVerification=true --build-cache \
+            --no-configuration-cache --continue --full-stacktrace --console=plain
+          for receipt in run.json launch-{1,2}.{json,log}; do
+            test -s "app/ios/build/install-epoch-relaunch/$receipt"
+          done
 
       - name: Upload Native simulator test results
-        if: always()
+        if: ${{ always() && steps.selector.outputs.mode != 'compile-only' && steps.native.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: kmp-ios-native-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             **/build/test-results/iosSimulatorArm64Test/*.xml
             app/ios/build/install-epoch-relaunch/**
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Compile iOS app and UI test targets without booting a simulator
+        shell: bash
         run: |
-          derived="$RUNNER_TEMP/ios-derived"
+          derived="$(mktemp -d "$RUNNER_TEMP/ios-derived.XXXXXXXX")"
           xcodebuild -project iosApp/Workeeper.xcodeproj -scheme Workeeper -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
             EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES build-for-testing
-          products="$derived/Build/Products"
-          test -d "$products/Debug-iphonesimulator/Workeeper.app"
-          test -d "$products/Debug-iphonesimulator/Workeeper.app/PlugIns/WorkeeperTests.xctest"
-          test -d "$products/Debug-iphonesimulator/WorkeeperUITests-Runner.app"
-          test -d "$products/Debug-iphonesimulator/WorkeeperUITests-Runner.app/PlugIns/WorkeeperUITests.xctest"
-          xctestruns=( "$products"/*.xctestrun )
-          test "${#xctestruns[@]}" -eq 1 && test -f "${xctestruns[0]}"
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          bash .github/scripts/check_ios_products.sh "$derived/Build/Products" \
+            "app/ios/build/xcode-frameworks/Debug/iphonesimulator$sdk/WorkeeperKit.framework"
           booted="$(xcrun simctl list devices booted)"
           printf '%s\n' "$booted"
           if grep -q '(Booted)' <<< "$booted"; then

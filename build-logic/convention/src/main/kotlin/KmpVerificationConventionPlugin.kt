@@ -3,6 +3,8 @@ import io.github.stslex.workeeper.VerifyKmpIosDeviceLinksTask
 import io.github.stslex.workeeper.VerifyKmpNativeRosterTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink
 
 internal const val KMP_NATIVE_IDENTITIES = "gradle/kmp-native-identities.json"
 
@@ -68,10 +70,36 @@ class KmpVerificationConventionPlugin : Plugin<Project> {
                 }
             }
 
-            tasks.register("compileKmpIosDeviceTargets") {
+            val deviceCompiles = modulesList.map { ":$it:compileKotlinIosArm64" }
+            val deviceTargets = tasks.register("compileKmpIosDeviceTargets") {
                 group = "verification"
                 description = "Compiles iosArm64 targets across all KMP Native roster modules."
-                dependsOn(modulesList.map { name -> ":$name:compileKotlinIosArm64" })
+                dependsOn(deviceCompiles)
+            }
+
+            val simulatorCompiles = modulesList.map { ":$it:compileTestKotlinIosSimulatorArm64" }
+            tasks.register("compileKmpIosPrChecks") {
+                group = "verification"
+                description = "Compiles device targets and simulator test sources without linking or running tests."
+                dependsOn(rosterTask, exportModelTask, deviceTargets)
+                dependsOn(simulatorCompiles)
+            }
+            // Reject transitive test dependencies before any task can launch a simulator.
+            gradle.taskGraph.whenReady {
+                if (!hasTask(":compileKmpIosPrChecks")) return@whenReady
+                val required = listOf(":verifyKmpNativeRoster", ":exportKmpVerificationModel", ":compileKmpIosDeviceTargets") +
+                    deviceCompiles + simulatorCompiles
+                val missing = required - allTasks.filter { it.enabled }.map { it.path }.toSet()
+                check(missing.isEmpty()) { "Missing or disabled iOS PR tasks: $missing" }
+                val runtime = allTasks.filter {
+                    it is AbstractTestTask || it is KotlinNativeLink && it.processTests ||
+                        it.name in setOf(
+                            "linkDebugTestIosArm64", "linkDebugTestIosSimulatorArm64", "iosSimulatorArm64Test",
+                            "verifyIosSimulatorTestIdentities", "proveIosInstallEpochRelaunch", "verifyKmpIosSimulatorTests",
+                        )
+                }
+                check(runtime.isEmpty()) { "Unexpected iOS PR runtime tasks: ${runtime.map { it.path }}" }
+                logger.lifecycle("Verified iOS PR graph for ${modulesList.size} modules without test links or execution")
             }
 
             tasks.register("verifyKmpIosSimulatorTests") {
