@@ -6,11 +6,11 @@ on:
       skip_ui_tests:
         type: boolean
         default: false
-        description: "Skip UI tests. Use only on retries when UI tests passed in a prior run."
+        description: "Skip both Android and iOS UI tests on retry only if both passed for this SHA. Build checks are independent."
       skip_buid_checks:
         type: boolean
         default: false
-        description: "Skip build checks. Use only on retries when build passed in a prior run."
+        description: "Skip build checks on retry only if they passed for this SHA. Both UI suites still run unless skipped separately."
       allow_listing_overwrite:
         type: boolean
         default: false
@@ -153,7 +153,7 @@ jobs:
 
   build:
     needs: guard
-    if: ${{ !inputs.skip_buid_checks }}
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' && !inputs.skip_buid_checks }}
     permissions:
       contents: read
       actions: read
@@ -165,9 +165,13 @@ jobs:
       ref: ${{ needs.guard.outputs.sha }}
     secrets: inherit
 
+  # A deliberately skipped build would suppress both suites under implicit success().
   ui_tests:
     needs: [ guard, build ]
-    if: ${{ !inputs.skip_ui_tests }}
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          !inputs.skip_ui_tests }}
     uses: ./.github/workflows/ui_tests.yml
     with:
       test_suite: smoke
@@ -176,19 +180,23 @@ jobs:
 
   ios_ui_tests:
     needs: [ guard, build ]
-    if: ${{ !inputs.skip_ui_tests }}
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          !inputs.skip_ui_tests }}
     permissions:
       contents: read
     uses: ./.github/workflows/ios_ui_tests.yml
     with:
       ref: ${{ needs.guard.outputs.sha }}
 
-  # `always()` so a build or ui_tests skipped by its input does not skip this job. That also lifts
-  # the implicit guard dependency, and a failed guard skips build and ui_tests exactly like those
-  # inputs do, so the guard's own result must be required here (release-flow.md §7.3).
   deploy:
     needs: [ guard, build, ui_tests, ios_ui_tests ]
-    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') && (needs.ios_ui_tests.result == 'success' || needs.ios_ui_tests.result == 'skipped') }}
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          needs.ui_tests.result == (inputs.skip_ui_tests && 'skipped' || 'success') &&
+          needs.ios_ui_tests.result == (inputs.skip_ui_tests && 'skipped' || 'success') }}
     name: Deploy to Play, tag, merge PR
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -239,10 +247,12 @@ jobs:
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
           KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
         run: |
-          echo "storeFile=keystore.jks" >> keystore.properties
-          echo "keyAlias=$KEYSTORE_KEY_ALIAS" >> keystore.properties
-          echo "storePassword=$KEYSTORE_STORE_PASSWORD" >> keystore.properties
-          echo "keyPassword=$KEYSTORE_KEY_PASSWORD" >> keystore.properties
+          {
+            echo "storeFile=keystore.jks"
+            echo "keyAlias=$KEYSTORE_KEY_ALIAS"
+            echo "storePassword=$KEYSTORE_STORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_KEY_PASSWORD"
+          } >> keystore.properties
 
       - name: Create Google Play Config file
         env:
@@ -365,10 +375,9 @@ jobs:
   # (wear-release-pipeline.md §7). It starts after `deploy` has uploaded, tagged and merged, so a
   # Wear failure leaves the phone release complete; recovery is "Re-run failed jobs" here, or a
   # dispatch of android_deploy_wear.yml on the tag (release-flow.md §8.7).
-  # `always()` for the same reason as `deploy`: a skipped build or ui_tests must not skip this job.
   deploy_wear:
     needs: [ guard, deploy ]
-    if: ${{ always() && needs.deploy.result == 'success' }}
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' && needs.deploy.result == 'success' }}
     uses: ./.github/workflows/android_deploy_wear.yml
     with:
       ref: ${{ needs.guard.outputs.sha }}
