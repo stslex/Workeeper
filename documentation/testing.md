@@ -933,8 +933,8 @@ catalog, mapper, gesture and rendering assertions remain in place.
 The clock keeps auto-advancing while `awaitIdle()` drives current snapshots, layout and finite
 animations. Settling does not render a fixed second of frames for an already idle scene, and it
 does not wait for future timer events. These scene transitions come from test-held State. Phase
-receipts include monotonic elapsed time and the Native main-thread flag; a failed CI upload
-retains the XML before device linking so the last completed phase remains available.
+receipts include monotonic elapsed time and the Native main-thread flag. Full unified CI
+uploads available XML even on failure. Device linking runs separately in the iOS UI workflow.
 Together with the 226 portable cases, the live-workout Native XML contains
 exactly 227 passing cases in 19 suites with no skip, failure, or error.
 
@@ -1733,9 +1733,9 @@ on unexpected construction. They cover admission, resolver count, token disposal
 same-ID restoration, outgoing-slot removal, successor reset, actual saveable-state recreation,
 result-before-pop ordering, the latest recovery callback and the iOS reinitialization host.
 
-Root and Settings XML use the shared Native run marker. All 21 simulator tasks and device
-links use forced execution flags. This evidence covers simulator root recreation and device
-linking.
+Root and Settings XML use the shared Native run marker. Full unified runs execute all 21
+simulator suites. Release and manual iOS UI runs verify fresh device links. Both use
+`-PciVerification=true` to prevent reuse of test and verification results.
 
 ### iOS production database
 
@@ -1749,8 +1749,9 @@ collector. Handles close before each test removes only its exclusively created d
 The default-path case requires a newly provisioned, booted test-only simulator UUID in
 `WORKEEPER_DATABASE_TEST_SIMULATOR`. The module forwards that ownership identity to the binary and
 selects that simulator; setup refuses a mismatched container or any existing default database
-directory before touching it. CI provisions and removes its own simulator. Local runs must supply
-an equally owned simulator; removing an existing application/container is never setup.
+directory before touching it. Full CI runs provision and remove their own simulator. The
+local command below uses the same lifecycle. Never remove an existing application or container
+to prepare a test.
 
 The module's test-only generator embeds tracked v5/v6 exports byte-for-byte into the Native test
 binary. Pinned Room 3 `MigrationTestHelper` creates the historical files from those exports.
@@ -1793,23 +1794,11 @@ From the project root:
 # Shared MVI Android-host tests plus exact JUnit identities (typed Gradle task)
 ./gradlew :core:ui:mvi:testAndroidHostTest :core:ui:mvi:verifyMviHostIdentities -PciVerification=true --console=plain
 
-# Native simulator suite, roster, 1,039+ exact JUnit identities, 2-process epoch proof, and
-# cacheable iosArm64 device compilation for the 21 required modules on macOS
-./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true --console=plain
-: "${WORKEEPER_DATABASE_TEST_SIMULATOR:?owned test simulator required}"
-export WORKEEPER_INSTALL_EPOCH_NONCE="$(python3 -c 'import uuid; print(uuid.uuid4())')"
-export SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_NONCE="$WORKEEPER_INSTALL_EPOCH_NONCE"
-export SIMCTL_CHILD_WORKEEPER_INSTALL_EPOCH_LAUNCH=full-suite
-./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets -PciVerification=true --build-cache --continue --console=plain
-
-# Release/manual iOS checks: DYLD sync proof + 21 fresh iosArm64 device links checked via vtool
-python3 .github/scripts/prove_ios_install_epoch_sync.py \
-  --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
-./gradlew verifyKmpIosDeviceLinks -PciVerification=true --build-cache --continue --console=plain
-
-# Compile-only iOS app + XCTest/XCUITest check (zero booted simulators)
-xcodebuild build-for-testing -project iosApp/Workeeper.xcodeproj -scheme Workeeper \
-  -destination 'generic/platform=iOS Simulator' EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES
+# Offline workflow checks and Xcode product fixtures (Python 3 and Ruby with YAML)
+python3 -m unittest discover -s .github/scripts -p 'test_deploy_retry.py' -v
+python3 -m unittest discover -s .github/scripts -p 'test_ios_workflow.py' -v
+bash .github/scripts/test_ios_products.sh
+bash .github/scripts/test_ios_simulator.sh
 
 # Focused MVI device cases plus exact JUnit identities (emulator required)
 mkdir -p build/kmp-verification
@@ -1845,6 +1834,78 @@ touch build/kmp-verification/mvi-device-test-start
 `--continue` lets all modules run even if one fails, which matters for the per-module
 emulator setup used by the optional UI workflow (see [ci-cd.md](ci-cd.md#ui-test-workflow)).
 
+### iOS checks on macOS
+
+Run these blocks independently in Bash with JDK 21, the Android SDK and Xcode. Use the
+[iOS project setup](../iosApp/README.md) for the framework build. The examples reproduce
+CI cache policy. For forced local evidence replace `--build-cache` with
+`--rerun-tasks --no-build-cache --no-configuration-cache` (omit duplicate options) and
+replace `WORKKEEPER_CI_GRADLE=YES` with `WORKKEEPER_VERIFY_GRADLE=YES` in a separate Xcode run.
+
+**Direct PR into `dev`.** Check the roster and model, compile the device targets and
+`compileTestKotlinIosSimulatorArm64` in every roster module. This path requires no booted
+simulator and produces no test execution evidence.
+
+```bash
+./gradlew :compileKmpIosPrChecks -PciVerification=true --build-cache \
+  --no-configuration-cache --continue --full-stacktrace --console=plain
+```
+
+**Both unified modes.** Build and inspect the production framework, app, hosted test bundle,
+UI runner and nested UI test bundle. Require exactly one nonempty regular `.xctestrun` file.
+
+```bash
+(
+  set -euo pipefail
+  derived="$(mktemp -d)"
+  trap 'rm -rf -- "$derived"' EXIT
+  xcodebuild -project iosApp/Workeeper.xcodeproj -scheme Workeeper -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
+    EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES build-for-testing
+  sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+  bash .github/scripts/check_ios_products.sh "$derived/Build/Products" \
+    "app/ios/build/xcode-frameworks/Debug/iphonesimulator$sdk/WorkeeperKit.framework"
+)
+```
+
+**Full unified run.** Execute the 21 simulator suites and verify fresh XML for 1,039 required
+identities, the two-process installation epoch proof and device compilation. The sourced
+helper owns the simulator, exports the UUID and nonce, and registers cleanup on exit. Use
+a subshell to keep its trap and environment local. Leave personal simulators untouched.
+
+```bash
+(
+  set -euo pipefail
+  source .github/scripts/with_ios_simulator.sh
+  ./gradlew :verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets \
+    -PciVerification=true --build-cache --no-configuration-cache --continue --full-stacktrace --console=plain
+  for receipt in run.json launch-{1,2}.{json,log}; do
+    test -s "app/ios/build/install-epoch-relaunch/$receipt"
+  done
+)
+```
+
+**Release and manual iOS UI checks.** Verify 21 fresh `iosArm64` test binaries with
+`vtool`, then observe filesystem synchronization on the simulator. The installed suite
+separately requires nine XCTest/XCUITest identities, the recovery sentinel and all five
+replacement checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`).
+
+```bash
+(
+  set -euo pipefail
+  ./gradlew :exportKmpVerificationModel :verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 \
+    -PciVerification=true --build-cache --continue --console=plain
+  source .github/scripts/with_ios_simulator.sh
+  python3 .github/scripts/prove_ios_install_epoch_sync.py --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+)
+```
+
+For the installed suite, use the [manual iOS UI workflow](ci-cd.md#ios-ui-test-workflow).
+Its runner supplies the job identity and temporary directory and stops build daemons before launch.
+Device-target compilation, device linking, simulator execution and installed-app execution
+provide different evidence. None establishes physical-device behavior. For repeated real-module
+cache checks and negative controls see [the verification plan](feature-specs/ci-pipeline-refactor.md#6-verification--negative-control-plan).
+
 ## Reading reports
 
 After a run, each module writes:
@@ -1854,13 +1915,23 @@ After a run, each module writes:
 - Raw JUnit XML under `<module>/build/outputs/androidTest-results/connected/` (UI) or
   `<module>/build/test-results/test*/` (unit). These are what CI consumes.
 
-In CI, the `build` job uploads detekt and lint reports as artifacts and the optional UI
-workflow uploads test reports, logcat, and screenshots-on-failure. Details and check names live
-in [ci-cd.md](ci-cd.md).
+In CI, `android-static-analysis` uploads Detekt and lint reports. Full unified iOS runs
+upload `<module>/build/test-results/iosSimulatorArm64Test/*.xml` and
+`app/ios/build/install-epoch-relaunch/`. The Android UI workflow uploads test reports,
+logcat and screenshots on failure. See [ci-cd.md](ci-cd.md) for artifact and check names.
 
 ## CI behavior
 
-- **Unit tests and iOS simulator/compile checks run unconditionally on every PR and on pushes to `master` and `dev`** via `android_build_unified.yml` (no path filters). Under `-PciVerification=true`, Gradle keeps compilation cacheable while disabling `UP-TO-DATE` and build-cache reuse on every test and verification task.
-- **UI tests run only on release and manual/scheduled runs, never on PRs or `dev` merges.** `ui_tests.yml` runs on a weekly schedule (`dev`), manual dispatch, and `android_deploy_prod.yml`; `ios_ui_tests.yml` runs on manual dispatch and `android_deploy_prod.yml`. Run UI suites locally when changing Compose or Swift UI behavior.
+- Every PR runs the three Android producers and the required `KMP iOS kit smoke` job.
+  Only a direct `pull_request` with a real PR payload targeting `dev` and no caller ref gets
+  compile-only iOS verification. Other PRs, pushes to `master` or `dev`, manual unified
+  runs, reusable calls and ambiguous events get full verification. Under
+  `-PciVerification=true`, Gradle can reuse compilation but must execute tests and verification
+  tasks freshly.
+- Android emulator and installed iOS UI workflows run separately from PR checks.
+  `ui_tests.yml` schedules Android suites weekly against `dev` and offers the manual
+  `test_suite=ios` bridge to `ios_ui_tests.yml`. Production retries that skip only the build
+  still require Android smoke and iOS UI success on the same pinned revision. Only
+  `skip_ui_tests=true` requests both UI skips. See [release-flow §7.3](release-flow.md#73-skip-semantics).
 
 See [ci-cd.md](ci-cd.md) for the full pipeline.

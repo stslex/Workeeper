@@ -38,7 +38,9 @@ Baseline repository verification inventory at `origin/dev`:
 
 ## 2. Target CI Architecture
 
-Target warm-cache PR and `dev` wall-clock budget is ≤ 15 minutes across parallel `ubuntu-24.04` jobs and a single `macos-26` runner, with zero path filters on `pull_request` or `push` to `master`/`dev`.
+The warm-cache goal for a PR into `dev` is ≤ 15 minutes wall-clock across parallel
+`ubuntu-24.04` jobs and one `macos-26` runner. There are no path filters on `pull_request` or
+`push` to `master`/`dev`. A partial cache restore cannot establish the warm-cache result.
 
 ```mermaid
 flowchart TB
@@ -55,11 +57,17 @@ flowchart TB
 
     REL["android_deploy_prod.yml (workflow_dispatch on release branch)"]
     REL --> GUARD["guard"]
-    GUARD --> RBUILD["android_build_unified.yml"]
-    RBUILD --> UIT["ui_tests.yml (smoke emulator suite)"]
-    RBUILD --> IOSUIT["ios_ui_tests.yml (installed app, 5 crash points, 21 device links, sync proof)"]
-    UIT --> DEPLOY["deploy (Play, tag, merge)"]
+    GUARD --> RBUILD["android_build_unified.yml (full)"]
+    GUARD --> UIT["ui_tests.yml (smoke emulator suite)"]
+    GUARD --> IOSUIT["ios_ui_tests.yml (installed app, 5 crash points, 21 device links, sync proof)"]
+    RBUILD --> UIT
+    RBUILD --> IOSUIT
+    GUARD --> DEPLOY["deploy (Play, tag, merge)"]
+    RBUILD --> DEPLOY
+    UIT --> DEPLOY
     IOSUIT --> DEPLOY
+    GUARD --> WEAR["deploy_wear"]
+    DEPLOY --> WEAR
 ```
 
 ### 2.1 `android_build_unified.yml` Topology & Required Check Preservation
@@ -67,7 +75,7 @@ flowchart TB
 - **Triggers (no path filters):** `push` (`branches: [ master, dev ]`, `paths-ignore` removed), unconditional `pull_request`, `workflow_dispatch`, and `workflow_call` (`inputs.ref`).
 - **Required Ruleset Check Names Preserved (`8116593`):**
   - `Build and Unit Tests` (`build` job): `ubuntu-24.04`, `if: always()`, `needs: [android-unit-tests, android-assembly-goldens, android-static-analysis]`, `timeout-minutes: 10`. Fails closed unless all three producer results are `success`.
-  - `KMP iOS kit smoke` (`kmp-ios-kit-smoke` job): single `macos-26` job (`timeout-minutes: 120` cold-cache ceiling; ~10–15m warm-cache target).
+  - `KMP iOS kit smoke` (`kmp-ios-kit-smoke` job) runs in both modes on `macos-26` with `timeout-minutes: 120`.
   - `Release bundle identity` (`release-bundles` job) and `Mockup Appearance Gate` (`mockup_gate.yml`) remain independent checks.
 
 ### 2.2 Parallel Linux Producers (`ubuntu-24.04`)
@@ -85,22 +93,54 @@ All three Linux producers copy `.github/properties/gradle-ci.properties` and `.g
    - Runs `./gradlew -p build-logic :convention:check -PciVerification=true --no-build-cache --no-configuration-cache --console=plain`.
    - Runs `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true --build-cache --no-configuration-cache`.
    - Runs `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`, and `:lint-rules:test`.
-   - Runs `assert_wear_transport_gate.py --self-test` + scan, `personal_data_gate.py -v`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`.
+   - Runs `assert_wear_transport_gate.py --self-test` and scan, `personal_data_gate.py -v`,
+     `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v` and
+     `bash .github/scripts/test_ios_products.sh`.
    - Uploads Detekt/Lint reports and PR lint annotations.
 4. **`release-bundles` (60m timeout):**
    - Keeps `bundletoolClasspath`, `:app:store:bundleRelease`, `:app:wear:bundleStoreRelease` (`-x :app:store:uploadCrashlyticsMappingFileRelease`), dry-run verification, Play bundle identity assertions, swap control, screenshot gate, and release helper self-tests, now consuming the shared `build` Gradle cache in read-only mode.
 
 ### 2.3 Single macOS Runner (`kmp-ios-kit-smoke`, `macos-26`)
 
-Consolidates `resolve-native-source`, `kmp-ios-simulator`, `kmp-ios-app`, and `kmp-ios-device` into one `macos-26` job (`timeout-minutes: 120` cold-cache ceiling; ~10–15m warm-cache target):
+The job selects the mode once, checks out once and logs the event, target, mode, checkout SHA
+and tree. It passes event data through environment variables. Reusable workflows inherit their
+caller's event, so a PR event alone is insufficient to select compile-only.
 
-1. Selects `/Applications/Xcode_26.6.app/Contents/Developer`, verifies Xcode 26.6 and an iOS runtime, sets up JDK 21, `setup-gradle@v5` (read-only on PRs, read-write on `push` to `master`/`dev`), copies `.github/properties/gradle-macos-ci.properties`, restores `~/.konan` (`konan-macOS-kotlin-<kotlin>-xcode-<build>-<targets>`), and configures ephemeral signing material.
-2. Provisions 1 owned `iPhone 17 Pro` simulator, boots it, and runs `./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets -PciVerification=true --build-cache --continue --full-stacktrace --console=plain`:
-   - Executes all 21 `iosSimulatorArm64Test` tasks (serialized via `IosSimulatorSerial` build service instead of `--no-parallel`), checks `:verifyKmpNativeRoster`, `:exportKmpVerificationModel`, all 21 `verifyIosSimulatorTestIdentities` tasks (1,039 identities), and `:app:ios:proveIosInstallEpochRelaunch` (2-process epoch proof).
-   - Compiles `compileKotlinIosArm64` across all 21 KMP Native modules so device compilation regressions fail on every PR.
-3. Tears down the simulator (`if: always()`) and uploads Native XMLs and relaunch receipts.
-4. Runs compile-only `xcodebuild build-for-testing` (`WORKKEEPER_CI_GRADLE=YES`, generic iOS Simulator destination with `EXCLUDED_ARCHS=x86_64`, zero booted simulators), asserting `Workeeper.app`, `WorkeeperTests.xctest`, `WorkeeperUITests-Runner.app`, and `.xctestrun` are built and zero simulators are `Booted`.
-5. On `push` to `master`/`dev` only: links `:core:ui:navigation:linkDebugTestIosArm64` so `~/.konan` warms both `ios_arm64-*` and `ios_simulator_arm64-*` dependency compiler caches, asserts both cache directories exist, stops Gradle/Kotlin daemons, removes `*.lock` / `*.tmp`, rejects any `.kexe` inside `~/.konan`, and saves `~/.konan` on cache miss.
+| Unified workflow invocation | iOS mode |
+|---|---|
+| Direct `pull_request` with a PR payload targeting `dev` and no caller ref | Compile-only |
+| PR into `master` or any other target, push to `dev` or `master` | Full |
+| Manual unified run, reusable call, any supplied ref or ambiguous input | Full |
+
+Both modes use Xcode 26.6, JDK 21, the macOS CI properties, ephemeral signing material
+and the cache policy in §3. They run `:verifyKmpNativeRoster`, `:exportKmpVerificationModel`
+and `:compileKmpIosDeviceTargets` with `-PciVerification=true`. The latter compiles
+`compileKotlinIosArm64` in each of the 21 test modules. The evaluated roster in
+`KmpVerificationConventionPlugin` drives both graphs.
+
+- **Compile-only.** `:compileKmpIosPrChecks` includes those three tasks and each module's
+  `compileTestKotlinIosSimulatorArm64`. Verify required tasks are enabled in the selected graph
+  and reject transitive test links or runtime tasks before execution. No simulator is created
+  or booted. The job skips Native test executable linking, test execution, runtime identity
+  checks, epoch launches, simulator cleanup and runtime evidence generation and upload.
+- **Full.** `:verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets` links and executes all
+  21 simulator test binaries on one disposable simulator, serializing the test tasks via
+  `IosSimulatorSerial`. Each module's `verifyIosSimulatorTestIdentities` checks fresh XML
+  against the 1,039 required identities across the roster. `:app:ios:proveIosInstallEpochRelaunch`
+  checks persistence across two processes. Preserve reports and receipts outside the device,
+  delete the owned simulator on every exit and upload the evidence even on failure. Missing
+  evidence fails the job.
+
+Both modes also run Debug `xcodebuild build-for-testing` in fresh derived data with
+`WORKKEEPER_CI_GRADLE=YES`, `EXCLUDED_ARCHS=x86_64` and `generic/platform=iOS Simulator`.
+Require the production `WorkeeperKit.framework` link, `Workeeper.app`, its `WorkeeperTests.xctest`,
+`WorkeeperUITests-Runner.app`, its `WorkeeperUITests.xctest` and exactly one nonempty regular
+`.xctestrun` file. This builds the test targets without launching them. Installed-app execution
+and verification of device links belong to §4.
+
+On pushes to `master`/`dev` only, `:core:ui:navigation:linkDebugTestIosArm64` warms the device
+compiler cache. Check for both `ios_arm64-*` and `ios_simulator_arm64-*` caches, stop the daemons,
+remove transient locks and temporary files, reject `.kexe` files in `~/.konan` and save on a miss.
 
 ---
 
@@ -135,14 +175,28 @@ Applied by `CiVerificationConventionPlugin` (`workeeper.ci.verification` on root
 
 ---
 
-## 4. Release-Only UI Testing Architecture
+## 4. Release, manual and scheduled UI testing
 
 - **Android (`ui_tests.yml`):** Remains excluded from PRs and `dev` pushes; invoked by `android_deploy_prod.yml` (`test_suite: smoke`) and manual/scheduled runs. `.github/scripts/run_smoke_ui_tests.sh` replaces `assert_mvi_device_identities.py` with `./gradlew :core:ui:mvi:verifyMviDeviceIdentities -PciVerification=true -Dorg.gradle.jvmargs=-Xmx3g --console=plain`.
 - **iOS (`ios_ui_tests.yml`):** New workflow triggered ONLY by `workflow_dispatch` and `workflow_call` (never `pull_request` or `push`). Runs on `macos-26` (read-only caches):
   1. Executes `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain` (verifying 21 fresh non-empty `IOS` binaries via `/usr/bin/vtool -show-build`).
   2. Provisions one owned `iPhone 17 Pro` simulator and runs `prove_ios_install_epoch_sync.py`.
   3. Runs slimmed `run_ios_app.py`: builds `Workeeper` scheme once (`build-for-testing` with `WORKKEEPER_CI_GRADLE=YES`), stops Gradle/Kotlin daemons, installs static photo fixture `iosApp/WorkeeperUITests/Fixtures/workeeper-picker.png`, runs ordinary `WorkeeperTests`/`WorkeeperUITests` (9 `REQUIRED` identities + `recovery` sentinel), builds Debug replacement fixture once (`WORKKEEPER_REPLACEMENT_FIXTURE=YES`), stops daemons, and executes the 5 crash/replacement checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`) with direct validation.
-- **Release Wiring (`android_deploy_prod.yml`):** Adds `ios_ui_tests` job (`needs: [ guard, build ]`, `if: ${{ !inputs.skip_ui_tests }}`, `uses: ./.github/workflows/ios_ui_tests.yml`) and gates `deploy` on both `ui_tests` and `ios_ui_tests`.
+- **Production retries.** `android_deploy_prod.yml` pins the same nonempty guard SHA for the
+  unified build, both UI workflows and phone deployment. Both UI jobs depend on `guard` and
+  `build`. A successful guard and a run free of cancellation are mandatory. The two boolean
+  inputs default to false and are independent. Only these results are eligible for the
+  `production` environment gate and pre-upload PR recheck.
+
+| `skip_buid_checks` | `skip_ui_tests` | `build` | `ui_tests` | `ios_ui_tests` |
+|---|---|---|---|---|
+| false | false | success | success | success |
+| true | false | skipped | success | success |
+| false | true | success | skipped | skipped |
+| true | true | skipped | skipped | skipped |
+
+An unrequested skip, a one-sided UI skip, a failure or a cancellation blocks deployment.
+Wear requires a successful phone deployment. See [release-flow §7.3](../release-flow.md#73-skip-semantics).
 
 ---
 
@@ -215,14 +269,40 @@ Fixture files:
    - TestKit: anti-vacuity proof (run `test -PciVerification=true --build-cache` twice: Run 2 shows `compileJava` `UP-TO-DATE`/`FROM-CACHE`, `:test` executed, and XML `mtime` strictly increased; without `-PciVerification`, Run 2 `:test` is `UP-TO-DATE`), `VerifyJUnitIdentitiesTask` stale XML -> `FAILED`, and `verifyKmpNativeRoster` missing module -> `FAILED`.
 2. **Consecutive Anti-Vacuity Proof on Real Repo Modules:**
    - Run `:core:ui:mvi:testAndroidHostTest :core:ui:mvi:verifyMviHostIdentities -PciVerification=true --build-cache` twice consecutively; prove Run 2 skips recompilation via cache while executing the test and verification tasks with refreshed XML timestamps.
-   - Run `:core:ui:kit:iosSimulatorArm64Test :core:ui:kit:verifyIosSimulatorTestIdentities -PciVerification=true --build-cache` twice consecutively; prove Run 2 skips recompilation via cache while executing the Native test and verification tasks with refreshed XML timestamps.
-3. **Full Local Gates & Protected-Asset Proof:**
-   - `actionlint` across `.github/workflows/*.yml`, `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`, `python3 documentation/personal_data_gate.py -v`, `git diff --check`.
-   - Full Android & macOS PR gates locally, plus SHA-256 verification of all 7 Room schemas, 456 golden PNGs, Detekt/Lint baselines, `docs/index.md`, `docs/_config.yml`, and zero production source diffs.
-4. **Hosted Acceptance:**
-   - All commits SSH-signed (`verification.verified == true`).
-   - Full PR workflow pass on final head (`Build and Unit Tests`, all 3 Linux producers, `KMP iOS kit smoke`, `Release bundle identity`, `Mockup Appearance Gate`).
-   - One `workflow_dispatch` proof run of `ios_ui_tests.yml` on the final branch head.
+   - Run `:core:ui:kit:iosSimulatorArm64Test :core:ui:kit:verifyIosSimulatorTestIdentities -PciVerification=true --build-cache` twice consecutively on one owned simulator. Prove Run 2 reuses compilation while executing the Native test and verification tasks with refreshed XML timestamps. Use the [simulator helper](../testing.md#ios-checks-on-macos) for both calls in one subshell.
+3. **Workflow controls.**
+   - Evaluate the checked-in production conditions and dependency graph offline. Cover UI scheduling
+     after a skipped build and all 64 build/Android UI/iOS UI result triples for each of the four
+     flag pairs. Expect exactly 4 of 256 combinations after a successful guard with a SHA, and
+     zero for invalid guards, absent SHA or cancellation. Restoring the previous conditions must
+     reproduce the unintended double UI skip and eligible deployment for `true/false`.
+   - Check the trigger matrix, both Gradle graphs and the absence of PR simulator work. Reject
+     a missing roster entry and a simulator execution dependency introduced into the PR graph.
+     Exercise the real Xcode product checks with zero, one valid, one empty and two
+     `.xctestrun` files. Only the valid singleton can reach a subsequent successful command.
+     Record passing, intentionally failing and restored passing controls using disposable
+     fixtures or the repository mutation harness.
+4. **Local gates and protected files.**
+   - Run `actionlint` on the affected workflows and compare all-workflow diagnostics to entry by
+     path and rule. Run `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`,
+     `bash .github/scripts/test_ios_products.sh`, `bash .github/scripts/test_ios_simulator.sh`,
+     `python3 documentation/personal_data_gate.py -v`
+     and `git diff --check`.
+   - Force both iOS graphs and the Android gates with
+     `--rerun-tasks --no-build-cache --no-configuration-cache --console=plain`, running Detekt
+     separately. Check executed task totals, nonempty inputs and fresh results. Run the Xcode
+     build once with `WORKKEEPER_VERIFY_GRADLE=YES` and separately with `WORKKEEPER_CI_GRADLE=YES`,
+     each in fresh derived data. Keep the two cache controls in item 2 separate.
+   - Compare SHA-256 for all 7 Room schemas, 456 golden PNGs, Detekt/Lint baselines,
+     `docs/index.md` and `docs/_config.yml`. Preserve production source and test inventories.
+5. **Hosted acceptance on the same final head.**
+   - Verify commit signatures on GitHub and all applicable PR checks (`Build and Unit Tests`,
+     all 3 Linux producers, `KMP iOS kit smoke`, `Release bundle identity`, `Mockup Appearance Gate`).
+     Inspect the PR checkout, task graph, Xcode products and steps for zero simulator boots.
+   - Dispatch `android_build_unified.yml` for full verification and `ui_tests.yml` with
+     `test_suite=ios` for the nested `ios_ui_tests.yml` job. Check reports, receipts and
+     artifacts for each. Compare branch and PR merge checkout SHAs and trees. Repeat affected
+     runs if the branch or base moves. Keep production workflow testing offline.
 
 ---
 
@@ -233,10 +313,14 @@ Fixture files:
 3. **Retained weekly `schedule` in `ui_tests.yml`:** The Monday 05:00 UTC `schedule` trigger (pinned to `dev`) never runs on PRs or `dev` pushes and bounds UI assertion rot at 7 days; kept intact pending maintainer review.
 4. **Store-only PR host unit test floor (`386` suites / `3,043` testcases):** Prior repository counts of `3,319+` (`3,403` measured at baseline) included both Wear flavors (`dev` + `store`). On PRs, `android-unit-tests` passes `-PwearUnitTestFlavors=store`, yielding `386` fresh suites (`3,043` testcases across `testDebugUnitTest`, `:core:wear-protocol:test`, and `:app:wear:verifyEmulatorAcceptanceRunner`); `gradle/verification/host-unit-test-floor.json` enforces that exact fresh floor while ignoring stale cross-flavor XML (`ignoreStale = true`). Pushes to `dev`/`master` continue to execute both Wear flavors (~`3,400+` testcases).
 5. **Pre-`master` manual dispatch bridge in `ui_tests.yml` (`test_suite: ios`):** Per `wear-release-pipeline.md` Fact F13, GitHub `workflow_dispatch` rejects workflows absent from `master` (HTTP 404 on direct dispatch of `ios_ui_tests.yml` from `ci/fast-pipeline-refactor`). Exposing an opt-in `ios` choice on `ui_tests.yml` (`ios-tests` job with `if: inputs.test_suite == 'ios'`) delegates to `./.github/workflows/ios_ui_tests.yml` at the dispatched ref without affecting `schedule` or `android_deploy_prod.yml`.
-6. **120-minute cold-cache timeout ceiling on `kmp-ios-kit-smoke`:** Raised from `45` to `120` minutes because an unpopulated `ios_simulator_arm64` `~/.konan` compiler cache + cold Gradle build cache (before `push` to `dev` warms both caches) takes ~50–85 minutes on the initial PR, while warm-cache execution keeps the ~10–15 minute target.
+6. **120-minute timeout on `kmp-ios-kit-smoke`.** The ceiling accommodates cold Gradle and
+   Kotlin/Native caches, including full simulator runs. Measure the warm PR goal separately.
 
 ---
 
 ## 8. Receipts
 
-*(To be populated after final local gates and hosted GitHub Actions acceptance.)*
+Keep the final evidence in the PR or external receipts so the tested commit stays unchanged.
+Record command exits and counts, review status, run URLs, checkout identities, exact cache hits
+and fallback keys. Compare the macOS and slowest Linux job durations and total PR wall time
+with the entry run. Report the 15-minute warm PR goal as unmeasured when cache evidence is incomplete.

@@ -11,14 +11,14 @@ All workflow files live under `.github/workflows/`.
 | File | Trigger | Purpose |
 |---|---|---|
 | `android_build_unified.yml` | push to `master` or `dev`, every `pull_request`, `workflow_dispatch`, `workflow_call` (no path filters) | Runs three parallel Linux producers feeding the fail-closed `Build and Unit Tests` gate, `Release bundle identity`, and the single `macos-26` `KMP iOS kit smoke` job. Gates PRs. |
-| `ui_tests.yml` | weekly `schedule` (Mondays 05:00 UTC, against `dev`), `workflow_dispatch`, `workflow_call` | Smoke / regression Android UI tests on an emulator. Does not run on PRs; called by `android_deploy_prod.yml` with `test_suite=smoke`. |
-| `ios_ui_tests.yml` | `workflow_dispatch`, `workflow_call` | Release-only iOS UI tests (`WorkeeperTests` / `WorkeeperUITests` + `recovery` + 5 Phase 9 replacement/crash scenarios), 21 `IOS` device links, and `DYLD` sync proof. Never runs on PRs or `dev` merges; called by `android_deploy_prod.yml`. |
+| `ui_tests.yml` | weekly `schedule` (Mondays 05:00 UTC, against `dev`), `workflow_dispatch`, `workflow_call` | Android emulator smoke and regression tests, production smoke gate and manual `test_suite=ios` bridge. |
+| `ios_ui_tests.yml` | `workflow_dispatch`, `workflow_call` | Release and manual iOS UI tests (`WorkeeperTests` / `WorkeeperUITests`, `recovery` and 5 Phase 9 replacement/crash scenarios), 21 `IOS` device links and `DYLD` sync proof. |
 | `mockup_gate.yml` | every `pull_request` **except** into `master`, `workflow_dispatch`, `workflow_call` | Runs `documentation/mockups/shell_gate.py` against the v3 shell mockup, plus its permanent known negative. Seconds; no emulator, no JDK, no secrets. |
 | `pr_guard.yml` | `pull_request` into `master` only | Fails any PR into `master` whose head branch is not `release/release-v.X.Y.Z`. |
 | `cut_release.yml` | `workflow_dispatch` only (`mode`: release / hotfix; `dry_run`) | Bumps the version (minor from `dev`, patch from `master`), makes the bump commit through the REST Git database API so that GitHub signs it, creates the `release/release-v.X.Y.Z` branch at it, proves the commit ([release cut and merge guards](#release-cut-and-merge-guards)) and opens the release PR. `dry_run` runs the same path on `ci/bump-dry-run-<run id>`, deletes that branch and opens no PR. Dispatched from `dev` for now ([release-flow.md](release-flow.md) §6.1). |
 | `sync_master_to_dev.yml` | push to `master` | Opens an automated PR propagating `master` (version bumps, hotfixes) back onto `dev`. |
-| `android_deploy_beta.yml` | `workflow_dispatch` only | Bumps version, generates a Play Store changelog, uploads to the Beta track via Fastlane, tags `beta-v<version>`. |
-| `android_deploy_prod.yml` | `workflow_dispatch` only | Same flow targeting the production track, tags `release-v<version>`, then calls `android_deploy_wear.yml`. |
+| `android_deploy_beta.yml` | `workflow_dispatch` only | Disabled pending beta channel restructuring. |
+| `android_deploy_prod.yml` | `workflow_dispatch` only | Pins the release SHA, gates the phone upload on build and UI results, tags `release-v.X.Y.Z`, merges the release PR and calls `android_deploy_wear.yml`. |
 | `android_deploy_wear.yml` | `workflow_call` from `android_deploy_prod.yml`; `workflow_dispatch` on a `release-v.X.Y.Z` tag | The release's Wear bundle to the Wear OS internal testing track ([Wear deployment](#wear-deployment)). |
 | `github_release_apk.yml` | push of `release-*` tag, `workflow_dispatch` | Builds the store-release APK and creates a GitHub Release with a generated changelog. |
 | `claude.yml` | issue / PR review / comment events | Runs `anthropics/claude-code-action@v1` when `@claude` is mentioned. |
@@ -39,7 +39,8 @@ design.
 
 ### Setup steps
 
-1. **Checkout** with `actions/checkout@v4`.
+1. **Checkout** with `actions/checkout@v4`. Each unified job uses `inputs.ref` for a pinned
+   caller revision or `github.sha` for the event commit, including the PR merge commit.
 2. **Decrypt the keystore** (`android-unit-tests`, `android-assembly-goldens`, `release-bundles`).
    The `KEYSTORE` secret is a GPG-encrypted blob; the workflow pipes it through
    `gpg -d --passphrase "$KEYSTORE_PASSPHRASE" --batch keystore.jks.asc`.
@@ -69,7 +70,8 @@ design.
 
 ### Verification steps
 
-Every CI Gradle invocation passes `-PciVerification=true --build-cache`. Under
+Unified verification uses `-PciVerification=true` with the build cache enabled except for
+the standalone convention checks. Under
 `-PciVerification=true`, `CiVerificationConventionPlugin` keeps compilation, KSP, DEX, resource
 processing, and Paparazzi goldens cacheable while disabling `UP-TO-DATE` and build-cache reuse on
 all test execution tasks (`Test`, `KotlinNativeTest`, `KotlinNativeSimulatorTest`), all
@@ -89,7 +91,9 @@ all test execution tasks (`Test`, `KotlinNativeTest`, `KotlinNativeSimulatorTest
   `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster --no-configuration-cache`,
   `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`,
   `:lint-rules:test`, `.github/scripts/assert_wear_transport_gate.py`,
-  `documentation/personal_data_gate.py -v`, and `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`.
+  `documentation/personal_data_gate.py -v`, `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`
+  and the offline Xcode product and simulator lifecycle checks in `test_ios_products.sh`
+  and `test_ios_simulator.sh`.
 - **`build` (`Build and Unit Tests`)**: `if: always()`, inspects `needs.android-unit-tests.result`,
   `needs.android-assembly-goldens.result`, and `needs.android-static-analysis.result` and fails
   closed unless all three equal `success`.
@@ -130,8 +134,8 @@ name and **runs** by execution. The two Wear flavors share test names, so on pul
 Heap, `forkEvery` and timeouts are unchanged.
 
 If `android-unit-tests` fails, `unit-test-failure-results` retains its JUnit XML and the Wear
-press gate's before/held PNGs. `kmp-ios-kit-smoke` uploads `kmp-ios-native-results-<run_id>-<run_attempt>`
-with Native XML reports and install-epoch relaunch receipts under `if: always()`.
+press gate's before/held PNGs. Only full `kmp-ios-kit-smoke` runs upload
+`kmp-ios-native-results-<run_id>-<run_attempt>` with Native XML reports and install-epoch relaunch receipts.
 
 `android-unit-tests` wraps `Run Unit Tests` inside `.github/scripts/run_with_resource_samples.sh`. The wrapper
 writes a `[res]` sample block into the step log every 15 s (`uptime`, `free -m`, `vmstat`, `df -h /`,
@@ -344,34 +348,41 @@ property of the workflow.
 
 ## KMP iOS kit smoke job
 
-`KMP iOS kit smoke` (`kmp-ios-kit-smoke`, required check) runs on a single `macos-26` runner with a
-120-minute cold-cache timeout ceiling (targeting ~10–15 minutes warm-cache once `dev` push writes both caches):
+`KMP iOS kit smoke` is a required job on one `macos-26` runner with Xcode 26.6, JDK 21
+and a 120-minute timeout. It checks out once and logs event, target, mode, actual SHA and
+tree. Compare the PR merge checkout with the branch head when reconciling manual results.
 
-1. **Toolchain & caches:** selects `/Applications/Xcode_26.6.app/Contents/Developer`, sets up
-   JDK 21, `setup-gradle@v5` (read-only on `pull_request`; read-write on `push` to `master`/`dev`),
-   copies `.github/properties/gradle-macos-ci.properties` to `gradle.properties`, configures
-   ephemeral CI signing material, and restores `~/.konan` via `kmp_native_cache_key.py`
-   (`konan-macOS-kotlin-<kotlin>-xcode-<xcode_build>-<sorted_targets>`).
-2. **Simulator tests, identity checks, 2-process epoch proof & device compile gate:** provisions and
-   boots one owned `iPhone 17 Pro` simulator, then runs
-   `./gradlew verifyKmpIosSimulatorTests compileKmpIosDeviceTargets -PciVerification=true --build-cache --continue --full-stacktrace --console=plain`:
-   - `verifyKmpIosSimulatorTests` verifies the 21-module roster (`verifyKmpNativeRoster`), runs
-     all 21 `iosSimulatorArm64Test` tasks (serialized cleanly on the shared simulator via
-     `IosSimulatorSerial` instead of disabling all Gradle parallelism), validates all 1,039
-     simulator identities via `VerifyJUnitIdentitiesTask`, and runs
-     `:app:ios:proveIosInstallEpochRelaunch` (`ProveIosInstallEpochRelaunchTask`).
-   - `compileKmpIosDeviceTargets` runs `compileKotlinIosArm64` across all 21 KMP Native modules so
-     `iosArm64` compilation cannot regress silently between releases.
-   - Tears down and deletes the simulator under `if: always()`, and uploads Native XML + epoch
-     receipts (`kmp-ios-kit-smoke-results`).
-3. **Compile-only iOS app & UI test gate (zero booted simulators):** runs
-   `xcodebuild build-for-testing -project iosApp/Workeeper.xcodeproj -scheme Workeeper -destination 'generic/platform=iOS Simulator' EXCLUDED_ARCHS=x86_64 WORKKEEPER_CI_GRADLE=YES`
-   and asserts `Workeeper.app`, `WorkeeperTests.xctest`, `WorkeeperUITests-Runner.app`, and
-   `.xctestrun` exist while `xcrun simctl list devices` shows zero `Booted` simulators.
-4. **Push-only cache warming & hygiene:** on `push` to `master`/`dev`, links
-   `:core:ui:navigation:linkDebugTestIosArm64` so `~/.konan` holds both `ios_simulator_arm64-*`
-   and `ios_arm64-*` dependency compiler caches, stops daemons, removes `*.lock` / `*.tmp`, rejects
-   any `.kexe` inside `~/.konan`, and saves `~/.konan` on cache miss.
+| Invocation of `android_build_unified.yml` | iOS verification |
+|---|---|
+| Direct `pull_request` with a PR payload targeting `dev` and no caller ref | Compile-only |
+| Other PRs including releases into `master`, pushes to `dev` or `master` | Full |
+| Manual runs, reusable calls, any supplied ref or ambiguous context | Full |
+
+Reusable workflows inherit their caller's event. The selector checks for a direct invocation
+before accepting the PR context. Both modes verify the Native roster, export the evaluated
+model and compile `iosArm64` production targets across the 21 roster modules.
+
+- **Compile-only.** `:compileKmpIosPrChecks` includes each module's
+  `compileTestKotlinIosSimulatorArm64`. No simulator is created or booted, no Native test
+  binaries are linked, and no tests, runtime identity checks, epoch launches, simulator
+  cleanup or runtime artifact upload run.
+- **Full.** `:verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets` executes all 21
+  simulator test binaries on one dedicated simulator via `IosSimulatorSerial`. It checks
+  fresh XML for 1,039 required identities and runs `:app:ios:proveIosInstallEpochRelaunch`
+  in two processes. `with_ios_simulator.sh` deletes its simulator on exit. Only full runs
+  attempt the Native evidence upload, including on failure. Missing evidence fails the job.
+
+Both modes run Debug `xcodebuild build-for-testing` with fresh derived data,
+`generic/platform=iOS Simulator`, `EXCLUDED_ARCHS=x86_64` and `WORKKEEPER_CI_GRADLE=YES`.
+`check_ios_products.sh` verifies the production `WorkeeperKit.framework`, `Workeeper.app`,
+`WorkeeperTests.xctest`, `WorkeeperUITests-Runner.app`, its `WorkeeperUITests.xctest` and
+exactly one nonempty regular `.xctestrun` file. No simulator may be booted during this build.
+See [local reproduction](testing.md#ios-checks-on-macos).
+
+On pushes to `master`/`dev`, `:core:ui:navigation:linkDebugTestIosArm64` warms the device
+compiler cache. The job checks both `ios_simulator_arm64-*` and `ios_arm64-*` caches before
+saving. Compare the requested Kotlin/Native key, including the Xcode build, with the key
+actually restored. A fallback restore cannot establish the 15-minute warm PR goal.
 
 ## iOS UI test workflow
 
@@ -401,7 +412,7 @@ Android UI tests. On a
 
 `ui_tests.yml` triggers three ways: a weekly `schedule` (cron `0 5 * * 1` — Mondays
 05:00 UTC), `workflow_dispatch` exposing a `test_suite` choice (`smoke` / `regression` /
-`all`), and `workflow_call` taking `test_suite` plus a `ref` to test.
+`all` / `ios`), and `workflow_call` taking `test_suite` plus a `ref` to test.
 `android_deploy_prod.yml` calls it with `test_suite=smoke` as a deploy gate, skippable on
 retries via its `skip_ui_tests` input.
 
@@ -487,25 +498,20 @@ package name to `io.github.stslex.workeeper`.
 
 ### Beta and production deployments
 
-Both `android_deploy_beta.yml` and `android_deploy_prod.yml` are manually triggered. They share
-this flow:
+Beta deployment is disabled. Production uses the version committed by `cut_release.yml`.
+The guard in `android_deploy_prod.yml` validates the release branch, TOML and open PR, then
+supplies the same pinned SHA to the full unified build, Android smoke, iOS UI and deployment.
+The [retry matrix](release-flow.md#73-skip-semantics) applies only to a successful guard with
+a nonempty SHA in a run free of cancellation. Both inputs default to false.
 
-1. Decrypt the keystore.
-2. Run `./.github/scripts/update_versions.sh` to bump `versionName` / `versionCode` in
-   `gradle/libs.versions.toml`.
-3. Read the new version values back from the TOML.
-4. Resolve the previous tag (`beta-v*` first if it exists, otherwise `release-v*`, otherwise
-   the first commit).
-5. Run `./.github/scripts/generate_changelog.sh "$FROM_TAG" "$TO_TAG" play "$VERSION_CODE"` to
-   write Play Store metadata (the `play` mode lays out the changelog under
-   `fastlane/metadata/`).
-6. Set up Ruby 3.3, install bundled gems with cache.
-7. Set up JDK 21, write `keystore.properties`, decode `play_config.json` and the store
-   `google-services.json`.
-8. Run `bundle exec fastlane beta` or `bundle exec fastlane deploy`.
-9. Commit the version bump and changelog under the `github-actions[bot]` identity.
-10. Create an annotated tag `beta-v<version>` or `release-v<version>` and push using the
-    `PUSH_TOKEN` secret.
+- `skip_buid_checks` skips the unified build only. Both UI jobs still need `guard` and `build`
+  and must succeed unless `skip_ui_tests` was also requested.
+- `skip_ui_tests` skips the two UI suites together. The build must succeed unless explicitly
+  skipped. Unexpected skips, failures and cancellations block deployment.
+
+After `production` environment approval the phone job checks out the pin, generates the
+changelog and rechecks the release PR against that SHA before invoking the Play lane.
+Only a successful upload, tag and merge allow the downstream Wear job.
 
 ### Wear deployment
 
