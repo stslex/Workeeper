@@ -7,7 +7,7 @@ on:
         type: string
         required: false
         default: ''
-        description: "Git ref to check out and test (defaults to current ref)"
+        description: "Git ref to check out and test (defaults to the dispatch commit SHA)"
   workflow_call:
     inputs:
       ref:
@@ -32,7 +32,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Report iOS UI checkout
         run: git rev-parse HEAD 'HEAD^{tree}'

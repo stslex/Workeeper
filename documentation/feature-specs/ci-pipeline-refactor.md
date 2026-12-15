@@ -169,7 +169,11 @@ Applied by `CiVerificationConventionPlugin` (`workeeper.ci.verification` on root
    - Before each `AbstractTestTask` runs, any stale `*.xml` files in `reports.junitXml.outputLocation` are deleted.
    - An invocation-scoped `CiInvocationClock` build service records `startedAtMillis` at first task execution.
 2. **Typed XML Identity & Freshness Enforcement (`VerifyJUnitIdentitiesTask`):**
-   - Rejects malformed/unparseable XML, nested `<testsuite>`, negative or non-integer counts, suite `tests != <testcase>` count, `failures != 0`, `errors != 0`, unexpected `<skipped>`, duplicate `(classname, name)` tuples, missing expected roster identities, `< 1` executed testcase, stale XML (`mtime < freshAfterMillis`), and total suite/testcase counts below `host-unit-test-floor.json`.
+   - Rejects malformed/unparseable XML, nested `<testsuite>`, negative or non-integer counts, suite `tests != <testcase>` count, `failures != 0`, `errors != 0`, unexpected `<skipped>`, duplicate `(classname, name)` tuples, missing expected roster identities, `< 1` executed testcase, and total suite/testcase counts below `host-unit-test-floor.json`.
+   - XML and device binary checks use the original `CiInvocationClock.startedAtMillis` or,
+     for XML with an explicit marker, the marker's modification time. A file is stale only
+     when `mtime < freshAfterMillis`, with both values in milliseconds. Roster and device
+     checks reject stale files. The host floor ignores stale XML when counting suites and cases.
    - Uses `StrictJson` (rejecting duplicate JSON keys) when loading rosters.
    - Ordered with `dependsOn` inside single invocations or `mustRunAfter` with explicit freshness markers (`build/kmp-verification/mvi-device-test-start`) for multi-step emulator runs so real test failures are never masked while missing/vacuous XML always fails closed.
 
@@ -179,11 +183,15 @@ Applied by `CiVerificationConventionPlugin` (`workeeper.ci.verification` on root
 
 - **Android (`ui_tests.yml`):** Remains excluded from PRs and `dev` pushes; invoked by `android_deploy_prod.yml` (`test_suite: smoke`) and manual/scheduled runs. `.github/scripts/run_smoke_ui_tests.sh` replaces `assert_mvi_device_identities.py` with `./gradlew :core:ui:mvi:verifyMviDeviceIdentities -PciVerification=true -Dorg.gradle.jvmargs=-Xmx3g --console=plain`.
 - **iOS (`ios_ui_tests.yml`):** New workflow triggered ONLY by `workflow_dispatch` and `workflow_call` (never `pull_request` or `push`). Runs on `macos-26` (read-only caches):
-  1. Executes `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain` (verifying 21 fresh non-empty `IOS` binaries via `/usr/bin/vtool -show-build`).
+  1. Executes `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain`.
+     Before invoking `/usr/bin/vtool -show-build`, require a distinct, fresh, nonempty regular
+     file inside the checkout for each of the 21 roster modules. Each file must report exactly
+     one platform, `IOS`.
   2. Provisions one owned `iPhone 17 Pro` simulator and runs `prove_ios_install_epoch_sync.py`.
   3. Runs slimmed `run_ios_app.py`: builds `Workeeper` scheme once (`build-for-testing` with `WORKKEEPER_CI_GRADLE=YES`), stops Gradle/Kotlin daemons, installs static photo fixture `iosApp/WorkeeperUITests/Fixtures/workeeper-picker.png`, runs ordinary `WorkeeperTests`/`WorkeeperUITests` (9 `REQUIRED` identities + `recovery` sentinel), builds Debug replacement fixture once (`WORKKEEPER_REPLACEMENT_FIXTURE=YES`), stops daemons, and executes the 5 crash/replacement checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`) with direct validation.
-- **Production retries.** `android_deploy_prod.yml` pins the same nonempty guard SHA for the
-  unified build, both UI workflows and phone deployment. Both UI jobs depend on `guard` and
+- **Production retries.** `android_deploy_prod.yml` verifies the initial checkout against the
+  nonempty dispatch SHA and pins that commit for the unified build, both UI workflows and
+  phone deployment. Both UI jobs depend on `guard` and
   `build`. A successful guard and a run free of cancellation are mandatory. The two boolean
   inputs default to false and are independent. Only these results are eligible for the
   `production` environment gate and pre-upload PR recheck.
@@ -266,11 +274,19 @@ Fixture files:
    - `VerifyKmpNativeRoster`: RED on missing roster module and extra module with native tests.
    - `IosInstallEpochReceipts`: pass + RED on reused PID, mismatched sha256, wrong UDID path, and duplicate `[ RUN ]` lines.
    - `vtool` parser: RED on `IOSSIMULATOR` platform.
+   - Device inventory controls accept distinct files with identical bytes and relocated outputs
+     inside the checkout. Reject blank, absolute or parent-traversing paths, missing or empty
+     files, symlinks escaping the checkout and repeated files, including symlink and hard-link aliases.
+   - With a fixed threshold of `1_700_000_000_900` ms, verify the written timestamps. XML and
+     device binaries at offsets −1000, −900, −800 and −1 ms are stale. Offsets 0 and +1 ms pass.
    - TestKit: anti-vacuity proof (run `test -PciVerification=true --build-cache` twice: Run 2 shows `compileJava` `UP-TO-DATE`/`FROM-CACHE`, `:test` executed, and XML `mtime` strictly increased; without `-PciVerification`, Run 2 `:test` is `UP-TO-DATE`), `VerifyJUnitIdentitiesTask` stale XML -> `FAILED`, and `verifyKmpNativeRoster` missing module -> `FAILED`.
 2. **Consecutive Anti-Vacuity Proof on Real Repo Modules:**
    - Run `:core:ui:mvi:testAndroidHostTest :core:ui:mvi:verifyMviHostIdentities -PciVerification=true --build-cache` twice consecutively; prove Run 2 skips recompilation via cache while executing the test and verification tasks with refreshed XML timestamps.
    - Run `:core:ui:kit:iosSimulatorArm64Test :core:ui:kit:verifyIosSimulatorTestIdentities -PciVerification=true --build-cache` twice consecutively on one owned simulator. Prove Run 2 reuses compilation while executing the Native test and verification tasks with refreshed XML timestamps. Use the [simulator helper](../testing.md#ios-checks-on-macos) for both calls in one subshell.
 3. **Workflow controls.**
+   - In an offline fixture, simulate a dispatch at commit A followed by a push to B. The iOS
+     bridge, nested checkout, direct iOS default and initial production checkout must still
+     select A. An explicit iOS pin C must select C. Reject a release PR that moved to B.
    - Evaluate the checked-in production conditions and dependency graph offline. Cover UI scheduling
      after a skipped build and all 64 build/Android UI/iOS UI result triples for each of the four
      flag pairs. Expect exactly 4 of 256 combinations after a successful guard with a SHA, and
@@ -301,7 +317,8 @@ Fixture files:
      Inspect the PR checkout, task graph, Xcode products and steps for zero simulator boots.
    - Dispatch `android_build_unified.yml` for full verification and `ui_tests.yml` with
      `test_suite=ios` for the nested `ios_ui_tests.yml` job. Check reports, receipts and
-     artifacts for each. Compare branch and PR merge checkout SHAs and trees. Repeat affected
+     artifacts for each. Verify the SHA passed through the bridge and fetched by checkout.
+     Compare branch and PR merge checkout SHAs and trees. Repeat affected
      runs if the branch or base moves. Keep production workflow testing offline.
 
 ---
@@ -312,7 +329,11 @@ Fixture files:
 2. **Removed `execute_unit_tests` `workflow_dispatch` input:** Under `-PciVerification=true`, CI test execution is unconditionally non-cached (`UP-TO-DATE` and build-cache disabled), making a separate toggle redundant.
 3. **Retained weekly `schedule` in `ui_tests.yml`:** The Monday 05:00 UTC `schedule` trigger (pinned to `dev`) never runs on PRs or `dev` pushes and bounds UI assertion rot at 7 days; kept intact pending maintainer review.
 4. **Store-only PR host unit test floor (`386` suites / `3,043` testcases):** Prior repository counts of `3,319+` (`3,403` measured at baseline) included both Wear flavors (`dev` + `store`). On PRs, `android-unit-tests` passes `-PwearUnitTestFlavors=store`, yielding `386` fresh suites (`3,043` testcases across `testDebugUnitTest`, `:core:wear-protocol:test`, and `:app:wear:verifyEmulatorAcceptanceRunner`); `gradle/verification/host-unit-test-floor.json` enforces that exact fresh floor while ignoring stale cross-flavor XML (`ignoreStale = true`). Pushes to `dev`/`master` continue to execute both Wear flavors (~`3,400+` testcases).
-5. **Pre-`master` manual dispatch bridge in `ui_tests.yml` (`test_suite: ios`):** Per `wear-release-pipeline.md` Fact F13, GitHub `workflow_dispatch` rejects workflows absent from `master` (HTTP 404 on direct dispatch of `ios_ui_tests.yml` from `ci/fast-pipeline-refactor`). Exposing an opt-in `ios` choice on `ui_tests.yml` (`ios-tests` job with `if: inputs.test_suite == 'ios'`) delegates to `./.github/workflows/ios_ui_tests.yml` at the dispatched ref without affecting `schedule` or `android_deploy_prod.yml`.
+5. **Manual dispatch bridge in `ui_tests.yml` (`test_suite: ios`).** While `ios_ui_tests.yml`
+   is absent from `master`, use the bridge for manual dispatch (`wear-release-pipeline.md`
+   Fact F13). Both the bridge and the iOS checkout use `${{ inputs.ref || github.sha }}`,
+   preserving explicit caller refs and defaulting to the dispatch commit. The Android
+   schedule still checks out `dev`.
 6. **180-minute timeout on `kmp-ios-kit-smoke`.** With both Gradle and Kotlin/Native cache
    misses, full runs exceeded two hours before Xcode could start. The limit covers the entire
    job, including the framework link and product checks. Measure the warm PR goal separately.

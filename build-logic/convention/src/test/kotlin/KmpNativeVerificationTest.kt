@@ -64,6 +64,32 @@ class KmpNativeVerificationTest {
     }
 
     @Test
+    fun oneDeviceFileCannotStandInForAnEntireRoster() {
+        fixture.resolve("settings.gradle.kts").writeText("rootProject.name = \"duplicate-device-output\"")
+        fixture.resolve("build.gradle.kts").writeText(
+            """
+            import io.github.stslex.workeeper.VerifyKmpIosDeviceLinksTask
+            plugins { id("workeeper.kmp.library") apply false }
+            tasks.register<VerifyKmpIosDeviceLinksTask>("verifyLinks") {
+                repositoryRoot.set(layout.projectDirectory)
+                requiredModules.set(listOf(":first", ":second"))
+                modelFile.set(layout.projectDirectory.file("model.json"))
+            }
+            """.trimIndent(),
+        )
+        fixture.resolve("model.json").writeText(
+            """[{"module":":first","deviceBinary":"only.kexe"},{"module":":second","deviceBinary":"only.kexe"}]""",
+        )
+        fixture.resolve("only.kexe").writeText("must fail before invoking vtool")
+        val result = runner(":verifyLinks").buildAndFail()
+        assertEquals(TaskOutcome.FAILED, result.task(":verifyLinks")?.outcome, result.output)
+        assertTrue(result.output.contains("same file as :first"), result.output)
+        assertTrue(result.output.contains(":second: device binary only.kexe"), result.output)
+        assertTrue("fresh IOS device binaries" !in result.output, result.output)
+        assertTrue("/usr/bin/vtool" !in result.output, result.output)
+    }
+
+    @Test
     fun epochReceiptsPassAndRejectInvalidControls() {
         val udid = "11111111-2222-3333-4444-555555555555"
         val nonce = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"

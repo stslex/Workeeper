@@ -1,7 +1,10 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from itertools import product
 from pathlib import Path
 import unittest
 
+from release_pr_guard import decide
 from workflow_expressions import evaluate, load_workflow
 
 
@@ -64,6 +67,38 @@ class ProductionRetryTest(unittest.TestCase):
         self.assertEqual(deploy["environment"], "production")
         checkout, = (step for step in deploy["steps"] if step.get("uses", "").startswith("actions/checkout@"))
         self.assertEqual(checkout["with"]["ref"], pin)
+
+    def test_guard_pins_dispatch_commit_and_rejects_moved_release_pr(self):
+        dispatched, moved = "a" * 40, "b" * 40
+        branch = "refs/heads/release/release-v.1.2.3"
+        context = {"github.sha": dispatched, "github.ref": branch}
+        steps = self.jobs["guard"]["steps"]
+        checkout, = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+        selected = evaluate(checkout["with"]["ref"], context)
+        pinned = moved if selected == branch else selected
+        pr = {"number": 42, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"}
+        with redirect_stdout(StringIO()):
+            stable, _ = decide({**pr, "headRefOid": dispatched}, pinned)
+            advanced, _ = decide({**pr, "headRefOid": moved}, pinned)
+        self.assertEqual((pinned, stable, advanced), (dispatched, "PASS", "FAIL"))
+        for job, source in (("guard", "steps.resolve.outputs.sha"), ("deploy", "needs.guard.outputs.sha")):
+            check, = (s for s in self.jobs[job]["steps"] if "release_pr_guard.py" in s.get("run", ""))
+            self.assertEqual(evaluate(check["env"]["PINNED_SHA"], {source: pinned}), pinned)
+            self.assertIn('--head "$PINNED_SHA"', check["run"])
+
+    def test_guard_checks_nonempty_dispatch_sha_before_export(self):
+        # Inspect the fixed shell guard as data. Never execute a deploy step.
+        resolve, = (s for s in self.jobs["guard"]["steps"] if s.get("id") == "resolve")
+        self.assertEqual(resolve.get("env", {}).get("EVENT_SHA"), "${{ github.sha }}")
+        commands = [line.strip() for line in resolve["run"].splitlines()]
+        required = [
+            'sha="$(git rev-parse HEAD)"',
+            'if [[ -z "$EVENT_SHA" || "$sha" != "$EVENT_SHA" ]]; then',
+            "exit 1",
+            "fi",
+            'echo "sha=$sha" >> "$GITHUB_OUTPUT"',
+        ]
+        self.assertEqual([line for line in commands if line in required], required)
 
     def test_skipping_only_build_requires_both_suites(self):
         flags = (True, False)

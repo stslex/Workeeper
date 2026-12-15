@@ -1797,6 +1797,7 @@ From the project root:
 # Offline workflow checks and Xcode product fixtures (Python 3 and Ruby with YAML)
 python3 -m unittest discover -s .github/scripts -p 'test_deploy_retry.py' -v
 python3 -m unittest discover -s .github/scripts -p 'test_ios_workflow.py' -v
+python3 .github/scripts/release_pr_guard.py --self-test
 bash .github/scripts/test_ios_products.sh
 bash .github/scripts/test_ios_simulator.sh
 
@@ -1885,7 +1886,7 @@ a subshell to keep its trap and environment local. Leave personal simulators unt
 )
 ```
 
-**Release and manual iOS UI checks.** Verify 21 fresh `iosArm64` test binaries with
+**Release and manual iOS UI checks.** Verify 21 distinct, fresh `iosArm64` test binaries with
 `vtool`, then observe filesystem synchronization on the simulator. The installed suite
 separately requires nine XCTest/XCUITest identities, the recovery sentinel and all five
 replacement checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`).
@@ -1914,6 +1915,10 @@ After a run, each module writes:
   `<module>/build/reports/tests/` (unit).
 - Raw JUnit XML under `<module>/build/outputs/androidTest-results/connected/` (UI) or
   `<module>/build/test-results/test*/` (unit). These are what CI consumes.
+
+The freshness check compares modification times in milliseconds against the invocation start
+or an explicit marker. A file at the threshold qualifies. A report even 1 ms older fails
+an identity check and contributes nothing to the host test floor.
 
 In CI, `android-static-analysis` uploads Detekt and lint reports. Full unified iOS runs
 upload `<module>/build/test-results/iosSimulatorArm64Test/*.xml` and

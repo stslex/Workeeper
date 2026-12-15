@@ -6,11 +6,15 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 
 class JUnitIdentityVerifierTest {
+
+    private val freshAfterMillis = 1_700_000_000_900L
 
     @TempDir
     lateinit var tempDir: File
@@ -196,43 +200,33 @@ class JUnitIdentityVerifierTest {
         }
     }
 
-    @Test
-    fun rejectsStaleXmlInRosterMode() {
-        val dir = writeXml(
-            "TEST-stale.xml",
-            """
-            <testsuite name="Sample" tests="1" skipped="0" failures="0" errors="0">
-              <testcase name="a" classname="pkg.SampleTest" time="0.01"/>
-            </testsuite>
-            """.trimIndent(),
-        )
-        val xml = dir.resolve("TEST-stale.xml")
-        Files.setLastModifiedTime(xml.toPath(), FileTime.fromMillis(1_700_000_000_000L))
+    @ParameterizedTest
+    @ValueSource(longs = [-1_000L, -900L, -800L, -1L])
+    fun rejectsStaleXmlInRosterMode(offsetMillis: Long) {
+        val spec = timedRoster(offsetMillis)
         assertFailsWith("stale XML") {
-            JUnitIdentityVerifier.verifyModule(
-                ModuleSpec(
-                    module = "m:a",
-                    resultsDirs = listOf(dir),
-                    expectedIdentities = listOf("pkg.SampleTest" to "a"),
-                    freshAfterMillis = 1_700_000_010_000L,
-                ),
-            )
+            JUnitIdentityVerifier.verifyModule(spec)
         }
     }
 
-    @Test
-    fun floorModeIgnoresStaleFilesAndEnforcesFloorOnFreshOnly() {
-        val staleDir = writeXml(
-            "TEST-stale.xml",
-            """
-            <testsuite name="Stale" tests="1" skipped="0" failures="0" errors="0">
-              <testcase name="old" classname="pkg.OldTest" time="0.01"/>
-            </testsuite>
-            """.trimIndent(),
-            subDir = "floor-stale",
+    @ParameterizedTest
+    @ValueSource(longs = [0L, 1L])
+    fun acceptsFreshXmlInRosterAndFloorModes(offsetMillis: Long) {
+        val spec = timedRoster(offsetMillis)
+        assertEquals(1, JUnitIdentityVerifier.verifyModule(spec).testcases)
+        val floor = spec.copy(
+            expectedIdentities = emptyList(),
+            ignoreStale = true,
+            minimumSuites = 1,
+            minimumTestcases = 1,
         )
-        Files.setLastModifiedTime(staleDir.resolve("TEST-stale.xml").toPath(), FileTime.fromMillis(1_700_000_000_000L))
+        assertEquals(1, JUnitIdentityVerifier.verifyModule(floor).testcases)
+    }
 
+    @ParameterizedTest
+    @ValueSource(longs = [-1_000L, -900L, -800L, -1L])
+    fun floorModeIgnoresStaleFilesAndEnforcesFloorOnFreshOnly(offsetMillis: Long) {
+        val staleDir = timedRoster(offsetMillis).resultsDirs.single()
         val freshDir = writeXml(
             "TEST-fresh.xml",
             """
@@ -242,34 +236,27 @@ class JUnitIdentityVerifierTest {
             </testsuite>
             """.trimIndent(),
             subDir = "floor-fresh",
+            mtimeMillis = freshAfterMillis,
         )
-        Files.setLastModifiedTime(freshDir.resolve("TEST-fresh.xml").toPath(), FileTime.fromMillis(1_700_000_020_000L))
 
-        val passingVerdict = JUnitIdentityVerifier.verifyModule(
-            ModuleSpec(
-                module = "host-floor",
-                resultsDirs = listOf(staleDir, freshDir),
-                freshAfterMillis = 1_700_000_010_000L,
-                ignoreStale = true,
-                minimumSuites = 1,
-                minimumTestcases = 2,
-            ),
+        val floor = ModuleSpec(
+            module = "host-floor",
+            resultsDirs = listOf(staleDir, freshDir),
+            freshAfterMillis = freshAfterMillis,
+            ignoreStale = true,
+            minimumSuites = 1,
+            minimumTestcases = 2,
         )
+        val passingVerdict = JUnitIdentityVerifier.verifyModule(floor)
         assertEquals(1, passingVerdict.suites)
         assertEquals(2, passingVerdict.testcases)
         assertEquals(1, passingVerdict.ignoredStaleFiles)
 
         assertFailsWith("below minimumTestcases=3") {
-            JUnitIdentityVerifier.verifyModule(
-                ModuleSpec(
-                    module = "host-floor",
-                    resultsDirs = listOf(staleDir, freshDir),
-                    freshAfterMillis = 1_700_000_010_000L,
-                    ignoreStale = true,
-                    minimumSuites = 1,
-                    minimumTestcases = 3,
-                ),
-            )
+            JUnitIdentityVerifier.verifyModule(floor.copy(minimumTestcases = 3))
+        }
+        assertFailsWith("no fresh TEST-*.xml parsed") {
+            JUnitIdentityVerifier.verifyModule(floor.copy(resultsDirs = listOf(staleDir)))
         }
     }
 
@@ -319,9 +306,32 @@ class JUnitIdentityVerifierTest {
         }
     }
 
-    private fun writeXml(filename: String, content: String, subDir: String = "xml"): File {
+    private fun timedRoster(offsetMillis: Long): ModuleSpec {
+        val dir = writeXml(
+            "TEST-sample.xml",
+            """
+            <testsuite name="Sample" tests="1" skipped="0" failures="0" errors="0">
+              <testcase name="a" classname="pkg.SampleTest" time="0.01"/>
+            </testsuite>
+            """.trimIndent(),
+            mtimeMillis = freshAfterMillis + offsetMillis,
+        )
+        return ModuleSpec(
+            module = "m:a",
+            resultsDirs = listOf(dir),
+            expectedIdentities = listOf("pkg.SampleTest" to "a"),
+            freshAfterMillis = freshAfterMillis,
+        )
+    }
+
+    private fun writeXml(filename: String, content: String, subDir: String = "xml", mtimeMillis: Long? = null): File {
         val dir = tempDir.resolve(subDir).apply { mkdirs() }
-        dir.resolve(filename).writeText(content)
+        val xml = dir.resolve(filename)
+        xml.writeText(content)
+        if (mtimeMillis != null) {
+            Files.setLastModifiedTime(xml.toPath(), FileTime.fromMillis(mtimeMillis))
+            assertEquals(mtimeMillis, Files.getLastModifiedTime(xml.toPath()).toMillis())
+        }
         return dir
     }
 

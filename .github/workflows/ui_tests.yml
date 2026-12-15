@@ -408,4 +408,4 @@ jobs:
       contents: read
     uses: ./.github/workflows/ios_ui_tests.yml
     with:
-      ref: ${{ inputs.ref || github.ref }}
+      ref: ${{ inputs.ref || github.sha }}

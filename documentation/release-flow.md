@@ -188,7 +188,10 @@ Triggered when there are merged features in `dev` ready to ship.
 3. **Pipeline.** Developer manually triggers `android_deploy_prod.yml` from the release branch. The workflow:
    1. Guard:
       - Verifies `github.ref` matches `^refs/heads/release/release-v\.\d+\.\d+\.\d+$`. Fails fast otherwise.
-      - **Pins HEAD SHA.** Runs `git rev-parse HEAD` once and exposes the result as `needs.guard.outputs.sha`. The unified build, both UI workflows, phone checkout and Wear delivery use this pin. A missing SHA blocks downstream work even when a retry skips checks.
+      - **Pins the dispatch commit.** Checks out `github.sha` and requires a nonempty value
+        matching `git rev-parse HEAD` before exporting `needs.guard.outputs.sha`. The unified
+        build, both UI workflows, phone checkout and Wear delivery use this pin. The branch
+        name in `github.ref` identifies the release for validation, concurrency and PR lookup.
       - **Branch ↔ TOML coherence**: parses version from branch name, reads TOML, fails if they don't match (§4.4 invariant 1).
       - **versionCode ↔ master coherence**: fetches master's `gradle/libs.versions.toml` and fails if the release branch's `versionCode` is not strictly greater (§4.4 invariant 2). Catches concurrent-release-and-hotfix collisions before fastlane (see §6.4); recovery in §8.6.
       - **PR lookup**: finds the open release PR, exposes its number as `needs.guard.outputs.pr_number`.
@@ -306,7 +309,7 @@ concurrency:
 jobs:
   guard:
     # - validates branch ↔ TOML coherence + versionCode > master (§4.4)
-    # - pins HEAD SHA to outputs.sha for downstream jobs (§6.1 step 3)
+    # - checks out github.sha and verifies HEAD before exporting outputs.sha (§6.1 step 3)
     # - locates the open release PR and exposes outputs.pr_number
 
   build:
@@ -542,7 +545,8 @@ The release PR check, in the guard job or right before the upload, found that th
 - `BLOCKED` while the PR's checks are still running: dispatch again when they are green.
 - `DIRTY` or `BEHIND`: resolve, as for any PR.
 - `DRAFT`: mark the PR ready.
-- A moved head (the PR head is not the pinned SHA): §8.1.
+- A moved head, including a push while the run was queued, fails the PR check. The pin
+  stays fixed for that run. Start a new dispatch for the new commit (§8.1).
 - Still `UNKNOWN` after every read, or the PR could not be read: GitHub has not answered; dispatch again.
 
 ### 8.12 Release live, merge refused by the ruleset

@@ -4,7 +4,9 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitive
@@ -13,7 +15,6 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 import java.io.ByteArrayOutputStream
-import java.nio.file.Files
 import javax.inject.Inject
 
 /**
@@ -31,6 +32,9 @@ abstract class VerifyKmpIosDeviceLinksTask : DefaultTask(), CiVerificationTask {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val modelFile: RegularFileProperty
 
+    @get:Input
+    abstract val requiredModules: ListProperty<String>
+
     @get:Internal
     abstract val repositoryRoot: DirectoryProperty
 
@@ -42,42 +46,22 @@ abstract class VerifyKmpIosDeviceLinksTask : DefaultTask(), CiVerificationTask {
 
     @TaskAction
     fun verify() {
-        val root = repositoryRoot.get().asFile
         val rowsRaw = StrictJson.parse(modelFile.get().asFile.readText(Charsets.UTF_8)) as? List<*>
             ?: throw GradleException("$path: expected JSON array in ${modelFile.get().asFile}")
-        require(rowsRaw.isNotEmpty()) { "$path: model contains no Native modules" }
-
-        val freshThreshold = if (clock.isPresent) {
-            (clock.get().startedAtMillis / 1_000L) * 1_000L
-        } else {
-            null
-        }
+        val binaries = KmpNativeVerification.deviceBinaries(
+            repositoryRoot.get().asFile.toPath(),
+            rowsRaw,
+            requiredModules.get(),
+            clock.orNull?.startedAtMillis,
+        )
 
         val failures = mutableListOf<String>()
-        for (rawRow in rowsRaw) {
-            val row = rawRow as? Map<*, *>
-                ?: throw GradleException("$path: expected JSON object entry in ${modelFile.get().asFile}")
-            val module = row["module"] as? String ?: "<unknown>"
-            val relPath = row["deviceBinary"] as? String
-            if (relPath.isNullOrBlank()) {
-                failures += "$module: missing deviceBinary path"
-                continue
-            }
-            val binary = root.resolve(relPath)
-            if (!binary.isFile || binary.length() == 0L) {
-                failures += "$module: missing or empty device binary $relPath"
-                continue
-            }
-            val mtime = Files.getLastModifiedTime(binary.toPath()).toMillis()
-            if (freshThreshold != null && mtime < freshThreshold) {
-                failures += "$module: stale device binary $relPath (mtime=$mtime < freshAfter=$freshThreshold)"
-                continue
-            }
+        for ((module, binary) in binaries) {
             val stdout = ByteArrayOutputStream()
             val stderr = ByteArrayOutputStream()
             val result = execOperations.exec {
                 executable = "/usr/bin/vtool"
-                args("-show-build", binary.absolutePath)
+                args("-show-build", binary.toString())
                 standardOutput = stdout
                 errorOutput = stderr
                 isIgnoreExitValue = true
@@ -92,7 +76,7 @@ abstract class VerifyKmpIosDeviceLinksTask : DefaultTask(), CiVerificationTask {
             }
         }
 
-        val total = rowsRaw.size
+        val total = binaries.size
         val passed = total - failures.size
         logger.lifecycle("$passed/$total fresh IOS device binaries")
         if (failures.isNotEmpty()) {

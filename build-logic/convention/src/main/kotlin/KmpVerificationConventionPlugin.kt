@@ -116,6 +116,7 @@ class KmpVerificationConventionPlugin : Plugin<Project> {
                 dependsOn(exportModelTask)
                 dependsOn(modulesList.map { name -> ":$name:linkDebugTestIosArm64" })
                 modelFile.set(exportModelTask.flatMap { it.output })
+                requiredModules.set(exportModelTask.flatMap { it.requiredModules })
                 repositoryRoot.set(layout.projectDirectory)
             }
         }

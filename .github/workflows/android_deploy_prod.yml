@@ -49,16 +49,22 @@ jobs:
           echo "version_from_branch=$version_from_branch" >> "$GITHUB_OUTPUT"
           echo "Branch version: $version_from_branch"
 
-      - name: Checkout release branch (shallow read)
+      - name: Check out the release dispatch commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
 
-      - name: Pin HEAD SHA for the rest of the run
+      - name: Verify and pin the dispatch commit for the rest of the run
         id: resolve
+        env:
+          EVENT_SHA: ${{ github.sha }}
         run: |
           sha="$(git rev-parse HEAD)"
+          if [[ -z "$EVENT_SHA" || "$sha" != "$EVENT_SHA" ]]; then
+            echo "::error::Expected dispatch SHA '$EVENT_SHA', checked out '$sha'."
+            exit 1
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Pinned SHA: $sha"
 

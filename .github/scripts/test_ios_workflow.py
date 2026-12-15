@@ -1,4 +1,4 @@
-"""Evaluate the unified workflow's mode and step conditions as data."""
+"""Evaluate the unified workflow's mode and UI checkout expressions as data."""
 from pathlib import Path
 import unittest
 
@@ -6,6 +6,52 @@ from workflow_expressions import evaluate, load_workflow
 
 
 WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "android_build_unified.yml"
+
+
+class UiCheckoutTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = load_workflow(WORKFLOW.with_name("ui_tests.yml"))["jobs"]
+        cls.ios = load_workflow(WORKFLOW.with_name("ios_ui_tests.yml"))
+
+    @staticmethod
+    def checkout_ref(job, context):
+        checkout, = (s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+        return evaluate(checkout["with"]["ref"], context)
+
+    def test_direct_and_bridged_ios_keep_the_dispatch_or_caller_commit(self):
+        dispatched, moved, pin = "a" * 40, "b" * 40, "c" * 40
+        branch = "refs/heads/ci/candidate"
+        bridge = self.jobs["ios-tests"]
+        self.assertTrue(evaluate(bridge["if"], {"inputs.test_suite": "ios"}))
+        self.assertEqual(bridge["uses"], "./.github/workflows/ios_ui_tests.yml")
+        ios = self.ios["jobs"]["ios-ui-tests"]
+        default = self.ios["on"]["workflow_dispatch"]["inputs"]["ref"]["default"]
+        self.assertEqual(default, "")
+        for requested, expected in ((default, dispatched), (pin, pin)):
+            context = {"github.sha": dispatched, "github.ref": branch, "inputs.ref": requested}
+            forwarded = evaluate(bridge["with"]["ref"], context)
+            for route, selected in (
+                ("direct", self.checkout_ref(ios, context)),
+                ("bridge", forwarded),
+                ("nested", self.checkout_ref(ios, {**context, "inputs.ref": forwarded})),
+            ):
+                with self.subTest(route=route, requested=requested):
+                    resolved = moved if selected == branch else selected
+                    self.assertEqual(resolved, expected, f"{route} fetched {selected} at {resolved}")
+
+    def test_scheduled_android_suites_keep_testing_dev(self):
+        context = {
+            "github.event_name": "schedule",
+            "github.ref": "refs/heads/master",
+            "github.sha": "a" * 40,
+            "inputs.ref": "",
+            "inputs.test_suite": "",
+        }
+        self.assertFalse(evaluate(self.jobs["ios-tests"]["if"], context))
+        for name in ("smoke-tests", "regression-tests"):
+            self.assertTrue(evaluate(self.jobs[name]["if"], context))
+            self.assertEqual(self.checkout_ref(self.jobs[name], context), "dev")
 
 
 class IosWorkflowTest(unittest.TestCase):

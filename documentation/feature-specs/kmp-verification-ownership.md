@@ -187,10 +187,16 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 The export uses the independently reviewed [Native identity roster](../../gradle/kmp-native-identities.json).
 Each row maps one required module to its evaluated simulator task, JUnit XML directory,
-simulator executable, device-link task and device executable. Exporting these paths requires
-no simulator launch. The roster check compares the manifest against evaluated KMP projects
+simulator executable, device-link task and device executable. Compile-only PRs export these
+paths without linking test binaries. The roster check compares the manifest against evaluated KMP projects
 with Native tests. Missing modules, duplicate model rows and missing terminal tasks fail
 verification. See [iOS test commands](../testing.md#ios-checks-on-macos) for the execution gates.
+
+After linking, `VerifyKmpIosDeviceLinksTask` validates the complete `deviceBinary` inventory
+before invoking `vtool`. Each path must be nonblank, relative to the repository and free of
+`..` components. Relocated outputs are valid when their real paths stay inside the checkout.
+Every module needs its own nonempty regular file. Symlinks and hard links to the same file
+count as duplicates. Separate files may contain identical bytes.
 
 The [Native target input](../../gradle/kmp-native-targets.txt) feeds the KMP convention and both
 CI cache lookups. Gradle compares the input with configured targets after cache restore.

@@ -392,10 +392,12 @@ actually restored. A fallback restore cannot establish the 15-minute warm PR goa
 [wear-release-pipeline.md](feature-specs/wear-release-pipeline.md) F13), `ui_tests.yml` exposes a
 `test_suite: ios` dispatch bridge (`gh workflow run ui_tests.yml --ref <branch> -f test_suite=ios`)
 so `ios_ui_tests.yml` can be manually verified from `dev` or feature branches without triggering
-Android UI tests. On a
-`macos-26` runner with Xcode 26.6 and read-only Gradle/`~/.konan` caches, it:
+Android UI tests. Both the bridge and the iOS checkout use `${{ inputs.ref || github.sha }}`.
+An explicit ref takes precedence. Otherwise, even if the branch advances while the run is
+queued, the job checks out the dispatch commit. The job runs on `macos-26` with Xcode 26.6
+and read-only Gradle/`~/.konan` caches.
 
-1. Verifies 21 fresh `IOS` device test binaries via
+1. Verifies 21 distinct, fresh `IOS` device test binaries inside the checkout via
    `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain`
    (`/usr/bin/vtool -show-build`).
 2. Boots an owned `iPhone 17 Pro` simulator and runs `.github/scripts/prove_ios_install_epoch_sync.py`
@@ -499,8 +501,9 @@ package name to `io.github.stslex.workeeper`.
 ### Beta and production deployments
 
 Beta deployment is disabled. Production uses the version committed by `cut_release.yml`.
-The guard in `android_deploy_prod.yml` validates the release branch, TOML and open PR, then
-supplies the same pinned SHA to the full unified build, Android smoke, iOS UI and deployment.
+The guard in `android_deploy_prod.yml` checks out `github.sha` and verifies that `HEAD`
+matches the nonempty dispatch SHA. It validates the release branch, TOML and open PR and
+supplies that SHA to the full unified build, Android smoke, iOS UI and deployment.
 The [retry matrix](release-flow.md#73-skip-semantics) applies only to a successful guard with
 a nonempty SHA in a run free of cancellation. Both inputs default to false.
 

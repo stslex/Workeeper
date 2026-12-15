@@ -82,8 +82,7 @@ object JUnitIdentityVerifier {
     /** Verifies a single [ModuleSpec] against all XML files in its [ModuleSpec.resultsDirs]. */
     fun verifyModule(spec: ModuleSpec): ModuleVerdict {
         validateSpecConfiguration(spec)
-        val freshThreshold = spec.freshAfterMillis?.let { (it / 1_000L) * 1_000L }
-        val collected = collectXmlFiles(spec, freshThreshold)
+        val collected = collectXmlFiles(spec)
         val parsed = parseAllSuites(spec, collected.files)
         validateParsedResults(spec, parsed)
 
@@ -128,7 +127,8 @@ object JUnitIdentityVerifier {
         val ignoredStale: Int,
     )
 
-    private fun collectXmlFiles(spec: ModuleSpec, freshThreshold: Long?): CollectedFiles {
+    private fun collectXmlFiles(spec: ModuleSpec): CollectedFiles {
+        val freshThreshold = spec.freshAfterMillis
         val perDir = mutableListOf<Pair<File, List<File>>>()
         var ignoredStale = 0
         var totalFiles = 0

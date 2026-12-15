@@ -1,6 +1,9 @@
 package io.github.stslex.workeeper
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
 
 /** Pure verification helpers for the KMP Native module roster and `vtool` binary inspection. */
 object KmpNativeVerification {
@@ -49,6 +52,50 @@ object KmpNativeVerification {
         }
         check(failures.isEmpty()) { failures.joinToString("\n") }
         return "verified ${roster.size} Native roster modules"
+    }
+
+    fun deviceBinaries(
+        repositoryRoot: Path,
+        rows: List<*>,
+        requiredModules: List<String>,
+        freshAfterMillis: Long?,
+    ): Map<String, Path> {
+        val models = rows.map { it as? Map<*, *> ?: throw IllegalArgumentException("Expected a Native module object") }
+        val modules = models.map { it["module"] }
+        require(requiredModules.isNotEmpty() && modules == requiredModules) {
+            "Expected Native modules $requiredModules, got $modules"
+        }
+        val root = repositoryRoot.toRealPath()
+        return buildMap {
+            for ((index, module) in requiredModules.withIndex()) {
+                val raw = models[index]["deviceBinary"] as? String
+                require(!raw.isNullOrBlank() && raw.none { it < ' ' }) { "$module: invalid deviceBinary path" }
+                val relative = Path.of(raw)
+                require(!relative.isAbsolute && relative.none { it.toString() == ".." }) {
+                    "$module: expected a checkout-relative device binary, got $raw"
+                }
+                val binary = try {
+                    root.resolve(relative).toRealPath()
+                } catch (error: IOException) {
+                    throw IllegalArgumentException("$module: cannot resolve device binary $raw", error)
+                }
+                require(binary.startsWith(root)) { "$module: device binary $raw leaves the checkout ($binary)" }
+                require(Files.isRegularFile(binary) && Files.size(binary) > 0) {
+                    "$module: missing or empty device binary $raw"
+                }
+                // Distinct real paths may still name the same hard-linked executable.
+                for ((owner, output) in this) {
+                    require(!Files.isSameFile(output, binary)) {
+                        "$module: device binary $raw ($binary) is the same file as $owner ($output)"
+                    }
+                }
+                val mtime = Files.getLastModifiedTime(binary).toMillis()
+                require(freshAfterMillis == null || mtime >= freshAfterMillis) {
+                    "$module: stale device binary $raw (mtime=$mtime < freshAfter=$freshAfterMillis)"
+                }
+                put(module, binary)
+            }
+        }
     }
 
     /** Extracts Mach-O platform tokens (e.g. `IOS`, `IOSSIMULATOR`) from `/usr/bin/vtool -show-build` output. */
