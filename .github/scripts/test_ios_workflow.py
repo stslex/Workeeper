@@ -15,8 +15,7 @@ class IosWorkflowTest(unittest.TestCase):
         cls.triggers = workflow["on"]
         cls.job = workflow["jobs"]["kmp-ios-kit-smoke"]
         cls.steps = cls.job["steps"]
-        selector, = (s for s in cls.steps if s.get("id") == "selector")
-        cls.expression = selector["env"]["MODE"]
+        cls.selector, = (s for s in cls.steps if s.get("id") == "selector")
         cls.direct = cls.job["env"]["DIRECT_WORKFLOW"]
 
     def mode(self, **overrides):
@@ -24,6 +23,7 @@ class IosWorkflowTest(unittest.TestCase):
         workflow = f"owner/repo/.github/workflows/{WORKFLOW.name}@{ref}"
         context = {
             "github.event_name": "pull_request",
+            "github.ref": ref,
             "github.event.pull_request.number": 42,
             "github.event.pull_request.head.sha": "b" * 40,
             "github.event.pull_request.base.ref": "dev",
@@ -33,7 +33,17 @@ class IosWorkflowTest(unittest.TestCase):
                                              .replace("${{ github.ref }}", ref),
             "inputs.ref": "",
         }
-        return evaluate(self.expression, {**context, **overrides})
+        context.update(overrides)
+        env = self.selector["env"]
+        mode = evaluate(env["MODE"], context)
+        target = evaluate(env["TARGET"], context)
+        # Interpret only the known case-sensitive guard. Never execute workflow source.
+        commands = self.selector["run"].splitlines()
+        guard = 'if [[ "$TARGET" != dev || "$GITHUB_BASE_REF" != dev ]]; then MODE=full; fi'
+        output = 'echo "mode=$MODE" >> "$GITHUB_OUTPUT"'
+        self.assertIn(guard, commands)
+        self.assertLess(commands.index(guard), commands.index(output))
+        return mode if target == context["github.base_ref"] == "dev" else "full"
 
     def test_only_direct_dev_pr_selects_compile_only(self):
         self.assertEqual(self.mode(), "compile-only")
@@ -42,6 +52,8 @@ class IosWorkflowTest(unittest.TestCase):
             {"github.event_name": "workflow_call"}, {"github.event_name": "pull_request_target"},
             {"github.event.pull_request.number": ""}, {"github.event.pull_request.head.sha": ""},
             {"github.event.pull_request.base.ref": ""}, {"github.base_ref": ""},
+            {"github.event.pull_request.base.ref": "DEV"}, {"github.base_ref": "Dev"},
+            {"github.event.pull_request.base.ref": "Dev", "github.base_ref": "Dev"},
             {"github.event.pull_request.base.ref": "master", "github.base_ref": "master"},
             {"github.event.pull_request.base.ref": "other", "github.base_ref": "other"},
             {"github.workflow_ref": ""}, {"github.workflow_ref": "owner/repo/.github/workflows/caller.yml@refs/pull/42/merge"},
