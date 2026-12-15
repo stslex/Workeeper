@@ -97,14 +97,20 @@ def validate_barrier_sample(point, case, sample, nonce):
     before, measured = case["barrier"], sample["barrier"]
     check_ids([before["owner"], before["prior_undo"]], "restore owner")
     if point == "Warm":
-        check_ids([measured["receipt"]], "warm barrier receipt")
+        # Serving can be recorded again in the same launch, with a fresh receipt.
+        for event in (measured, before):
+            require(isinstance(event.get("receipt"), str), "missing warm barrier receipt")
+            check_ids([event["receipt"]], "warm barrier receipt")
         require(measured == dict(before, receipt=measured["receipt"]), "barrier receipt differs")
         require(measured["barrier"] == "Serving" and measured["phase"] == "B", "wrong warm serving barrier")
     else:
         require(measured == before, "barrier receipt differs")
     rows = expected(["A", "Late A"] if point == "Prepared" else ["B"], nonce)
     summary = case["live_rows"] if point == "Warm" else case["live_rows_before_kill"]
-    require(sample["live_rows"] == summary == [list(row) for row in rows], "barrier SQL rows differ")
+    require(
+        sample["live_rows"] == [list(row) for row in summary] == [list(row) for row in rows],
+        "barrier SQL rows differ",
+    )
 
 
 def validate_launches(point, initial, events):
@@ -505,27 +511,34 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
     summary, hierarchy = views(result, directory)
     observed = validate(summary, hierarchy, udid, required={identity})
     require(set(observed) == {identity}, "unrelated installed recovery test")
-    receipts = data / "Library/Caches/PhaseNine"
-    snapshots = directory / "observations"
-    shutil.copytree(receipts, snapshots)
-    events = [json.loads(p.read_text()) for p in receipts.glob("*.json") if p.name != "installation.json"]
-    validate_launches(point, before["launch"], events)
+    receipts = directory / "observations"
+    shutil.copytree(data / "Library/Caches/PhaseNine", receipts, symlinks=True)
+    events = [read_event(p) for p in receipts.glob("*.json") if p.name != "installation.json"]
+    launches = validate_launches(point, before["launch"], events)
+    sample = read_event(directory / "barrier.json")
+    require(isinstance(sample, dict), "missing barrier sample")
     if point == "Warm":
-        before = read_event(receipts / "Serving.json")
-        require(before is not None and before["source_tree"] == source, "missing warm terminal")
+        serving = read_event(receipts / "Serving.json")
+        require(serving is not None and serving["source_tree"] == source, "missing warm terminal")
         live = row_sets(data / "Library/Application Support/Workeeper/app.db", nonce)
         require(live == expected(["B"], nonce), "warm swap did not install B")
-        launches = [read_event(q) for q in receipts.glob("*-Launch.json")]
-        require(len(launches) == 1 and launches[0]["pid"] == before["pid"], "warm proof crossed a process boundary")
+        launch, = (read_event(q) for q in receipts.glob("*-Launch.json"))
         timeout = read_event(receipts / "LeaseTimedOut.json")
         successor = read_event(receipts / "SuccessorAdmitted.json")
+        case = {"barrier": serving, "timeout": timeout, "successor": successor, "live_rows": live}
+        validate_barrier_sample(point, case, sample, nonce)
         require(
-            timeout and successor and timeout["pid"] == successor["pid"] == before["pid"],
+            launch["pid"] == serving["pid"] and launch["launch"] == serving["launch"],
+            "warm proof crossed a process boundary",
+        )
+        require(
+            timeout and successor and timeout["pid"] == successor["pid"] == serving["pid"]
+            and timeout["launch"] == successor["launch"] == serving["launch"],
             "warm swap lacks admission evidence",
         )
-        case = {"barrier": before, "timeout": timeout, "successor": successor, "live_rows": live}
         validate_warm_observations(case, events)
         return case
+    require(read_event(receipts / (point + ".json")) == before, "barrier differs from raw fixture receipt")
     deliveries = [read_event(q) for q in receipts.glob("*-Delivered.json")]
     first, = deliveries
     require(len(admissions) == len(list(receipts.glob("*-Admitted.json"))) == 3, "XCTest did not prove three normal admissions")
@@ -562,5 +575,19 @@ def trial(udid, binary, runfile, directory, nonce, source, point, views):
         "late_write_present": expected_data == "A",
         "post_write_survived": True,
     }
+    validate_barrier_sample(point, case, sample, nonce)
     validate_recovery_observations(case, events)
+    measured = read_event(directory / "deployment.json")
+    require(isinstance(measured, dict), "missing measured deployment")
+    require(
+        measured.get("point") == point and measured.get("case_nonce") == token and measured.get("nonce") == nonce
+        and measured.get("source_tree") == source and measured.get("bundle") == BUNDLE and measured.get("udid") == udid,
+        "wrong measured deployment",
+    )
+    validate_relaunch_checkpoints(case, receipts, measured.get("relaunches"))
+    for event in admissions:
+        require(
+            event["launch"] in launches and launches[event["launch"]]["pid"] == event["pid"],
+            "admission differs from launch",
+        )
     return case
