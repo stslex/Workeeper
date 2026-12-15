@@ -627,7 +627,7 @@ jobs:
   kmp-ios-kit-smoke:
     name: KMP iOS kit smoke
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       DIRECT_WORKFLOW: ${{ github.repository }}/.github/workflows/android_build_unified.yml@${{ github.ref }}
 

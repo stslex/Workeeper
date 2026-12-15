@@ -349,7 +349,7 @@ property of the workflow.
 ## KMP iOS kit smoke job
 
 `KMP iOS kit smoke` is a required job on one `macos-26` runner with Xcode 26.6, JDK 21
-and a 120-minute timeout. It checks out once and logs event, target, mode, actual SHA and
+and a 180-minute timeout. It checks out once and logs event, target, mode, actual SHA and
 tree. Compare the PR merge checkout with the branch head when reconciling manual results.
 
 | Invocation of `android_build_unified.yml` | iOS verification |

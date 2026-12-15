@@ -75,7 +75,7 @@ flowchart TB
 - **Triggers (no path filters):** `push` (`branches: [ master, dev ]`, `paths-ignore` removed), unconditional `pull_request`, `workflow_dispatch`, and `workflow_call` (`inputs.ref`).
 - **Required Ruleset Check Names Preserved (`8116593`):**
   - `Build and Unit Tests` (`build` job): `ubuntu-24.04`, `if: always()`, `needs: [android-unit-tests, android-assembly-goldens, android-static-analysis]`, `timeout-minutes: 10`. Fails closed unless all three producer results are `success`.
-  - `KMP iOS kit smoke` (`kmp-ios-kit-smoke` job) runs in both modes on `macos-26` with `timeout-minutes: 120`.
+  - `KMP iOS kit smoke` (`kmp-ios-kit-smoke` job) runs in both modes on `macos-26` with `timeout-minutes: 180`.
   - `Release bundle identity` (`release-bundles` job) and `Mockup Appearance Gate` (`mockup_gate.yml`) remain independent checks.
 
 ### 2.2 Parallel Linux Producers (`ubuntu-24.04`)
@@ -313,8 +313,9 @@ Fixture files:
 3. **Retained weekly `schedule` in `ui_tests.yml`:** The Monday 05:00 UTC `schedule` trigger (pinned to `dev`) never runs on PRs or `dev` pushes and bounds UI assertion rot at 7 days; kept intact pending maintainer review.
 4. **Store-only PR host unit test floor (`386` suites / `3,043` testcases):** Prior repository counts of `3,319+` (`3,403` measured at baseline) included both Wear flavors (`dev` + `store`). On PRs, `android-unit-tests` passes `-PwearUnitTestFlavors=store`, yielding `386` fresh suites (`3,043` testcases across `testDebugUnitTest`, `:core:wear-protocol:test`, and `:app:wear:verifyEmulatorAcceptanceRunner`); `gradle/verification/host-unit-test-floor.json` enforces that exact fresh floor while ignoring stale cross-flavor XML (`ignoreStale = true`). Pushes to `dev`/`master` continue to execute both Wear flavors (~`3,400+` testcases).
 5. **Pre-`master` manual dispatch bridge in `ui_tests.yml` (`test_suite: ios`):** Per `wear-release-pipeline.md` Fact F13, GitHub `workflow_dispatch` rejects workflows absent from `master` (HTTP 404 on direct dispatch of `ios_ui_tests.yml` from `ci/fast-pipeline-refactor`). Exposing an opt-in `ios` choice on `ui_tests.yml` (`ios-tests` job with `if: inputs.test_suite == 'ios'`) delegates to `./.github/workflows/ios_ui_tests.yml` at the dispatched ref without affecting `schedule` or `android_deploy_prod.yml`.
-6. **120-minute timeout on `kmp-ios-kit-smoke`.** The ceiling accommodates cold Gradle and
-   Kotlin/Native caches, including full simulator runs. Measure the warm PR goal separately.
+6. **180-minute timeout on `kmp-ios-kit-smoke`.** With both Gradle and Kotlin/Native cache
+   misses, full runs exceeded two hours before Xcode could start. The limit covers the entire
+   job, including the framework link and product checks. Measure the warm PR goal separately.
 
 ---
 
