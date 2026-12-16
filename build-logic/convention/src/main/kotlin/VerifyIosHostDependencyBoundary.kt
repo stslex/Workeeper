@@ -1,3 +1,4 @@
+import io.github.stslex.workeeper.CiVerificationTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ProjectDependency
@@ -31,7 +32,7 @@ internal fun Project.registerIosHostDependencyBoundary(): TaskProvider<VerifyIos
 }
 
 @DisableCachingByDefault(because = "Checks the evaluated project dependency declarations")
-abstract class VerifyIosHostDependencyBoundary : DefaultTask() {
+abstract class VerifyIosHostDependencyBoundary : DefaultTask(), CiVerificationTask {
     @get:Input
     abstract val forbiddenConfigurations: MapProperty<String, List<String>>
 

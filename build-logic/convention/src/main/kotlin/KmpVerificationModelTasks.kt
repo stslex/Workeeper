@@ -1,5 +1,6 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import io.github.stslex.workeeper.CiVerificationTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
@@ -14,7 +15,7 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 
 @DisableCachingByDefault(because = "Writes paths for this checkout's CI invocations")
-abstract class ExportKmpProjectVerificationModel : DefaultTask() {
+abstract class ExportKmpProjectVerificationModel : DefaultTask(), CiVerificationTask {
 
     @get:Input
     abstract val modulePath: Property<String>
@@ -56,7 +57,7 @@ abstract class ExportKmpProjectVerificationModel : DefaultTask() {
 }
 
 @DisableCachingByDefault(because = "Writes paths for this checkout's CI invocations")
-abstract class ExportKmpVerificationModel : DefaultTask() {
+abstract class ExportKmpVerificationModel : DefaultTask(), CiVerificationTask {
 
     @get:Input
     abstract val requiredModules: ListProperty<String>

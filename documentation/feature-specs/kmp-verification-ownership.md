@@ -31,7 +31,7 @@ The source locations use predicate names from the entry revision. G is model/inp
 | `check_recovery_launch_boundary` and `check_composition_root` | Late refusal performs zero resolution, exact grant released on disposal/abandonment, navigation callback remains current, decorators and generation state preserve lifecycle behavior | `AppRootIosTest`, `BackStackStateRestorationTest`, `StoreRetentionTest`, `RecoveryLaunchBoundaryTest` and retained Android host cases | Resolve before admission, drop a release path or decorator, restart collection or capture a stale callback | Extract equivalent region helper; equivalent decorator list/order under the observed contracts | K and I for host source hashes |
 | `settings_contract` | Available backup observes all three streams. Unavailable backup avoids backend work, hides all guarded surfaces and preserves ordinary actions. Android launchers, formatters and backup policy stay intact. | Existing availability and Native scene cases, Android device/host tests, model/PSI platform ownership | Enable an unavailable dialog, drop an observer or callback, move Android dependency to common | Lift equivalent guard or adapter helper | G, D, K with I for migration-time source hashes subject to proving covered behavior |
 | `check_apple_host_graph` graph and factory fragments | Production graph borrows database and lifetime, exposes all factories and preserves qualified dispatcher and resource behavior | Existing production Apple graph tests and JVM/Native compilation | Close borrowed database or cancel another lifetime, break a factory or dispatcher binding | Rename an internal binding helper | K |
-| `check_apple_host_graph` installation epoch tokens | Off-main storage, real exclusion readback, malformed/link preservation, exclusive candidate creation/publication, candidate sync before publication and directory sync | `IosInstallEpochSourceTest`, `prove_ios_install_epoch_relaunch.py`, and required `prove_ios_install_epoch_sync.py` against the real Native executable | Drop exclusion, overwrite incumbent, omit or reorder synchronization, write after sync, or remove exclusive/symlink-safe creation | Extract the candidate-sync helper without changing its operations | K/E. The required simulator job integrates the real syscall observer; candidate acceptance on pinned Xcode 26.6 remains required. |
+| `check_apple_host_graph` installation epoch tokens | Off-main storage, real exclusion readback, malformed/link preservation, exclusive candidate creation/publication, candidate sync before publication and directory sync | `IosInstallEpochSourceTest`, `:app:ios:proveIosInstallEpochRelaunch` and `prove_ios_install_epoch_sync.py` against the real Native executable | Drop exclusion, overwrite incumbent, omit or reorder synchronization, write after sync, or remove exclusive/symlink-safe creation | Extract the candidate-sync helper without changing its operations | K/E. Full unified runs own relaunch. Release and manual iOS UI runs own the syscall observer. |
 | Test source method lists, oracle row checks and workflow script spelling | Every required identity really executes under its task and module, all results fresh and valid, distinct processes and 21 fresh IOS links | Reviewed identity manifest, verified Gradle model export, shared JUnit oracle, binary platform and relaunch validation | Missing, stale, empty, duplicate, skipped, failed, malformed or wrong-platform evidence | Equivalent workflow syntax with identical task execution and checks | E and I for source/workflow spelling |
 | Both Kotlin/Native cache AWK blocks | Same Kotlin/target cache key and fail-closed ordering before restore, without full Gradle configuration | Shared declarative bootstrap inputs independently checked against evaluated targets | Remove a native target from bootstrap or model, duplicate a policy entry | Declare equivalent Gradle targets through a helper or lambda | G |
 
@@ -175,23 +175,28 @@ and this ownership map identify their current replacements.
 
 ## Local verification
 
-Run the included build checks, model checks and export from the repository root.
+Run the included build checks, model checks and export from the repository root on macOS.
 
 ```bash
-G=(--rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain)
-./gradlew -p build-logic :convention:check "${G[@]}"
-./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel "${G[@]}"
-python3 -m unittest discover -s .github/scripts -p 'test_kmp_native_*.py'
-python3 -m unittest discover -s .github/scripts -p test_junit_identity.py
+G=(--rerun-tasks --no-build-cache --no-configuration-cache --console=plain)
+./gradlew -p build-logic :convention:check -PciVerification=true "${G[@]}"
+./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true "${G[@]}"
+./gradlew :compileKmpIosPrChecks -PciVerification=true "${G[@]}"
+python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 ```
 
 The export uses the independently reviewed [Native identity roster](../../gradle/kmp-native-identities.json).
 Each row maps one required module to its evaluated simulator task, JUnit XML directory,
-simulator executable, device-link task and device executable. The workflow selects the
-`:app:ios` device executable and simulator result directories for upload from that same
-validated model. It escapes these paths so the artifact action matches them literally.
-A missing module, duplicate row or missing terminal task fails the export or the consumer.
-The [test commands](../testing.md#running-tests) use the same launcher and result checks as CI.
+simulator executable, device-link task and device executable. Compile-only PRs export these
+paths without linking test binaries. The roster check compares the manifest against evaluated KMP projects
+with Native tests. Missing modules, duplicate model rows and missing terminal tasks fail
+verification. See [iOS test commands](../testing.md#ios-checks-on-macos) for the execution gates.
+
+After linking, `VerifyKmpIosDeviceLinksTask` validates the complete `deviceBinary` inventory
+before invoking `vtool`. Each path must be nonblank, relative to the repository and free of
+`..` components. Relocated outputs are valid when their real paths stay inside the checkout.
+Every module needs its own nonempty regular file. Symlinks and hard links to the same file
+count as duplicates. Separate files may contain identical bytes.
 
 The [Native target input](../../gradle/kmp-native-targets.txt) feeds the KMP convention and both
 CI cache lookups. Gradle compares the input with configured targets after cache restore.
@@ -216,6 +221,41 @@ intact. The Android rule identifies the existing `Context.appDeps` factory call
 through its canonical import, including aliases. A locally declared receiver type distinguishes
 a same-name extension on another type. Rule tests also cover file-level suppression and ordinary
 factory injection. The existing shared-source rule and Android helper ABI retain their separate checks.
+
+## Current owners (post CI pipeline refactor)
+
+The build-logic migration and workflow consolidation documented in
+[ci-pipeline-refactor.md](ci-pipeline-refactor.md) moved the orchestration and JUnit/XML guards out
+of `.github/scripts/` into typed Gradle tasks. The owners below separate build, runtime
+and installed-app evidence.
+
+- **Typed Gradle verification tasks (`build-logic/convention`):**
+  - `CiVerificationConventionPlugin`: disables `UP-TO-DATE` and build-cache reuse for test, `Detekt`, `linkDebugTestIosArm64`, and `CiVerificationTask` executions under `-PciVerification=true`, clearing stale JUnit XML before each test run.
+  - `VerifyJUnitIdentitiesTask`: replaces `junit_identity.py`, `assert_kmp_ios_smoke.py`, `assert_mvi_host_identities.py`, and `assert_mvi_device_identities.py` (`verifyHostUnitTestFloor`, `:core:ui:mvi:verifyMviHostIdentities`, `:core:ui:mvi:verifyMviDeviceIdentities`, `:app:wear:verifyWearReleaseBoundaryIdentities`, and per-module `verifyIosSimulatorTestIdentities`).
+  - `VerifyKmpNativeRosterTask`, `VerifyKmpIosDeviceLinksTask`, and `ProveIosInstallEpochRelaunchTask`: replace `kmp_native_model.py`, `run_kmp_native.sh`, and `prove_ios_install_epoch_relaunch.py` (`verifyKmpNativeRoster`, `compileKmpIosDeviceTargets`, `verifyKmpIosSimulatorTests`, `verifyKmpIosDeviceLinks`, `:app:ios:proveIosInstallEpochRelaunch`).
+- **Unified CI.** The three Linux producers feed `Build and Unit Tests`. The required
+  `KMP iOS kit smoke` job on `macos-26` verifies the roster, exports the model, compiles
+  device targets and builds the app and both Xcode test targets. The production framework
+  link and product checks run in both modes.
+  - **Compile-only.** Only a direct `pull_request` with a PR payload targeting `dev` and no
+    caller ref selects `:compileKmpIosPrChecks`. `KmpVerificationConventionPlugin` adds
+    `compileTestKotlinIosSimulatorArm64` for every roster module. No simulator is created
+    or booted, no Native test executable is linked and no runtime evidence is produced.
+  - **Full.** Other PRs, pushes to `dev` or `master`, manual unified runs, reusable calls
+    and uncertain contexts select `:verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets`.
+    All 21 simulator suites run on one owned simulator. The job checks fresh XML for 1,039
+    identities and the two-process installation epoch proof, and uploads runtime evidence.
+    `with_ios_simulator.sh` owns the simulator's lifetime and deletes it on exit.
+- **Release and manual iOS UI suite.** `ios_ui_tests.yml` owns `:verifyKmpIosDeviceLinks`
+  (21 fresh `IOS` binaries via `vtool`), `prove_ios_install_epoch_sync.py` and
+  `run_ios_app.py` (nine XCTest/XCUITest identities, the recovery sentinel and all five
+  replacement checkpoints). Device linking provides no physical-device execution evidence.
+- **Production orchestration.** `android_deploy_prod.yml` requires both UI workflows on the
+  guard SHA even when the unified build is explicitly skipped, unless `skip_ui_tests` is
+  also true. Offline controls check the [retry matrix](../release-flow.md#73-skip-semantics).
+- **Retired multi-VM replay/mutation scripts:** deleted (`kmp_native_evidence.py`, `download_kmp_native_evidence.cjs`, `ios_replacement_mutations.py`, `ios_replacement_results.py`, `ios_app_test_photo.py`).
+
+For current reproducible commands, see [testing.md](../testing.md#running-tests) and [ci-cd.md](../ci-cd.md).
 
 ### Review regression controls
 
@@ -246,7 +286,8 @@ Use `--no-daemon` for Detekt mutation controls after changing the rule JAR. Dete
 reuse a daemon classloader when the JAR contents change at the same path.
 
 The separately completed Xcode 26.6 source-baseline receipts cover PR #363 at
-`6422ca7fc7d1d3b73665678ad91be83ba9995593` only. Every candidate still requires its own
-simulator, epoch, synchronization and device-link evidence on Xcode 26.6. Local Xcode 27.0
-receipts are supplementary. The baseline's canceled overall simulator job and the predecessor's
+`6422ca7fc7d1d3b73665678ad91be83ba9995593` only. For the pipeline refactor, the same
+candidate must supply fresh simulator and epoch evidence from the manual unified workflow
+and synchronization and device-link evidence from the manual iOS UI workflow on Xcode 26.6.
+Local Xcode receipts are supplementary. The baseline's canceled overall simulator job and the predecessor's
 unresolved required checks remain distinct from candidate acceptance.

@@ -1,0 +1,8 @@
+{
+  "core:ui:mvi": {
+    "io.github.stslex.workeeper.core.ui.mvi.AppFeatureScopeTest": [
+      "appFeatureProcessorResolvesAtActivityScope",
+      "storeJobsAreDescendantsOfTheGenerationInjectedIntoTheStore"
+    ]
+  }
+}

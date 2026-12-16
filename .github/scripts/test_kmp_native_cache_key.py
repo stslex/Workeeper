@@ -2,8 +2,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import tomllib
 import unittest
+from unittest.mock import patch
 
-from kmp_native_cache_key import cache_key
+from kmp_native_cache_key import cache_key, read_xcode_build
 
 
 class KmpNativeCacheKeyTest(unittest.TestCase):
@@ -16,12 +17,30 @@ class KmpNativeCacheKeyTest(unittest.TestCase):
         self.catalog.write_text('[versions]\nkotlin = "2.4.10"\n', encoding="utf-8")
         self.targets.write_text("iosArm64\niosSimulatorArm64\n", encoding="utf-8")
 
-    def test_preserves_the_cache_key_for_existing_targets(self):
-        for runner in ("Linux", "macOS"):
-            with self.subTest(runner=runner):
-                prefix = f"konan-{runner}-kotlin-2.4.10-"
-                self.assertEqual((prefix + "iosArm64-iosSimulatorArm64", prefix),
-                                 cache_key(self.gradle_dir, runner))
+    def test_preserves_the_cache_key_for_linux(self):
+        prefix = "konan-Linux-kotlin-2.4.10-"
+        self.assertEqual(
+            (prefix + "iosArm64-iosSimulatorArm64", prefix, prefix),
+            cache_key(self.gradle_dir, "Linux"),
+        )
+
+    def test_includes_xcode_build_token_for_macos(self):
+        kotlin_prefix = "konan-macOS-kotlin-2.4.10-"
+        prefix = f"{kotlin_prefix}xcode-17C529-"
+        self.assertEqual(
+            (prefix + "iosArm64-iosSimulatorArm64", prefix, kotlin_prefix),
+            cache_key(self.gradle_dir, "macOS", xcode_build="17C529"),
+        )
+
+    def test_rejects_missing_or_invalid_xcode_build_token_on_macos(self):
+        for bad in (None, "", "17C-529", "17C 529", "../bad"):
+            with self.subTest(xcode_build=bad):
+                with self.assertRaisesRegex(ValueError, "Xcode build token"):
+                    cache_key(self.gradle_dir, "macOS", xcode_build=bad)
+
+    def test_reads_xcode_build_token_from_xcodebuild_version(self):
+        with patch("subprocess.check_output", return_value="Xcode 26.6\nBuild version 17F123\n"):
+            self.assertEqual("17F123", read_xcode_build())
 
     def test_target_order_and_toml_format_do_not_change_key(self):
         expected = cache_key(self.gradle_dir, "Linux")

@@ -58,7 +58,7 @@ The flow is designed for a single-developer project where reliability and recove
 **Branch protection — `master`:**
 - Only mergeable via PR.
 - Required PR source: branches matching `release/release-v.*` (enforced by `pr_guard.yml`).
-- Required status checks: `build`, `pr_guard`.
+- Required status checks: `Build and Unit Tests`, `KMP iOS kit smoke`, `Release bundle identity`, `pr_guard`.
 - Linear history: not required (we merge with merge commits).
 - `github-actions[bot]` needs bypass to merge release PRs (Settings → Branches → bypass list). Without this, `gh pr merge` from CI fails on protected master.
 
@@ -101,7 +101,7 @@ versionCode = "N"        # string containing a positive integer; AGP parses to i
 
 **Once per release, at cut time only.** The `cut_release.yml` workflow is the only place that modifies version values. This is the architectural lock that prevents version drift between branches.
 
-`deploy_prod.yml` does **not** bump anything. It reads the version from the release branch's TOML (and validates against the branch name), uses the existing values, uploads to Play, and tags.
+`android_deploy_prod.yml` does **not** bump anything. It reads the version from the release branch's TOML (and validates against the branch name), uses the existing values, uploads to Play, and tags.
 
 This means: deploy retries don't bump `versionCode`. If a retry hits Play with a `versionCode` already accepted (rare but possible if `fastlane deploy` partially succeeded and was then re-run), Play will reject with "version code already in use". Recovery is documented in §8.
 
@@ -143,11 +143,12 @@ Example: release 1.52.0 with code 53 gives phone `1.52.0 (53)` and watch `1.52.0
 
 | Workflow | Trigger | Role |
 |---|---|---|
-| `android_build_unified.yml` | push:master, pull_request, dispatch, **workflow_call** | Build + unit tests + detekt + lint. Reusable. |
-| `ui_tests.yml` | dispatch, **workflow_call** | Smoke / regression UI tests. Reusable. |
+| `android_build_unified.yml` | push:master,dev, pull_request, dispatch, **workflow_call** | Parallel Linux build + unit tests + detekt + lint + single macOS KMP iOS kit smoke. Reusable. |
+| `ui_tests.yml` | schedule, dispatch, **workflow_call** | Android smoke and regression tests, plus a manual `test_suite=ios` bridge. |
+| `ios_ui_tests.yml` | dispatch, **workflow_call** | Release and manual iOS installed-app UI tests, 5 replacement/crash scenarios, 21 device links and sync proof. |
 | `cut_release.yml` | dispatch (mode: release \| hotfix) | Creates release branch, bumps version, opens PR to master. |
-| `deploy_prod.yml` | dispatch (must be on release/* branch) | Build + UI tests + Play upload + tag + merge PR, then the Wear delivery. Orchestrates the others. |
-| `android_deploy_wear.yml` | **workflow_call** from `deploy_prod.yml`; dispatch on a `release-v.X.Y.Z` tag | Wear bundle of the same release to the Wear OS internal testing track. Dispatch is the recovery path and works only once the file is on `master`. |
+| `android_deploy_prod.yml` | dispatch (must be on release/* branch) | Build + UI tests + Play upload + tag + merge PR, then the Wear delivery. Orchestrates the others. |
+| `android_deploy_wear.yml` | **workflow_call** from `android_deploy_prod.yml`; dispatch on a `release-v.X.Y.Z` tag | Wear bundle of the same release to the Wear OS internal testing track. Dispatch is the recovery path and works only once the file is on `master`. |
 | `sync_master_to_dev.yml` | push:master | Opens PR `master → dev` to propagate version bumps and hotfix changes. |
 | `pr_guard.yml` | pull_request:master | Required check; fails if PR source is not a release branch. |
 | `github_release_apk.yml` | push:tags `release-*`, dispatch | Builds signed APK and creates GitHub Release. Auto-triggered by tag push from deploy_prod. |
@@ -179,23 +180,27 @@ Triggered when there are merged features in `dev` ready to ship.
    The deploy checks come from the release branch itself, which is dispatched with its own `android_deploy_prod.yml`. A hotfix branch is cut from `master`, so until that release-mode cut reaches `master`, **no hotfix branch has the release PR check**, even one cut from a `dev` dispatch with a verified bump. Before dispatching its deploy, list its unverified commits with the command of §8.11; any commit pushed to it (§6.2 step 2) must be signed.
 
 2. **Validation on the PR.** Standard PR triggers fire:
-   - `android_build_unified.yml` runs build + unit tests + detekt + lint.
+   - `android_build_unified.yml` runs build, unit tests, Detekt, lint, release bundle identity
+     and full `KMP iOS kit smoke` verification for the PR into `master` (§7.1).
    - `pr_guard.yml` validates the source branch pattern.
    - These are required checks; the PR can't merge until they pass.
 
-3. **Pipeline.** Developer manually triggers `deploy_prod.yml` from the release branch. The workflow:
+3. **Pipeline.** Developer manually triggers `android_deploy_prod.yml` from the release branch. The workflow:
    1. Guard:
       - Verifies `github.ref` matches `^refs/heads/release/release-v\.\d+\.\d+\.\d+$`. Fails fast otherwise.
-      - **Pins HEAD SHA**: runs `git rev-parse HEAD` once and exposes the result as `needs.guard.outputs.sha`. All downstream jobs (build, ui_tests, deploy) consume this pin via explicit `ref:` inputs instead of resolving `github.ref` independently. This guarantees the APK shipped to Play is the same SHA that passed unit + UI tests, even if someone pushes to the release branch mid-pipeline.
+      - **Pins the dispatch commit.** Checks out `github.sha` and requires a nonempty value
+        matching `git rev-parse HEAD` before exporting `needs.guard.outputs.sha`. The unified
+        build, both UI workflows, phone checkout and Wear delivery use this pin. The branch
+        name in `github.ref` identifies the release for validation, concurrency and PR lookup.
       - **Branch ↔ TOML coherence**: parses version from branch name, reads TOML, fails if they don't match (§4.4 invariant 1).
       - **versionCode ↔ master coherence**: fetches master's `gradle/libs.versions.toml` and fails if the release branch's `versionCode` is not strictly greater (§4.4 invariant 2). Catches concurrent-release-and-hotfix collisions before fastlane (see §6.4); recovery in §8.6.
       - **PR lookup**: finds the open release PR, exposes its number as `needs.guard.outputs.pr_number`.
       - **Release PR check**: `release_pr_guard.py` reads the PR with `PUSH_TOKEN` and fails unless it can merge at the pinned SHA: `mergeable` is `MERGEABLE`, `mergeStateStatus` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, and its head is the pinned SHA. While GitHub has not computed it (`UNKNOWN`), the step reads the PR again, up to 6 times, 10 s apart. The deploy job runs the same check again right before the upload (step 5), which catches a push to the release branch, or a rule change, during the build and UI tests. A failure stops the release with nothing uploaded (§8.11).
-   2. Calls `android_build_unified.yml` (workflow_call) on the pinned SHA.
-   3. Calls `ui_tests.yml` with `test_suite: smoke` (skippable via `skip_ui_tests` input) on the pinned SHA.
+   2. Calls `android_build_unified.yml` in full mode on the pinned SHA unless `skip_buid_checks` is true.
+   3. Calls `ui_tests.yml` with `test_suite: smoke` and `ios_ui_tests.yml` on that SHA unless `skip_ui_tests` is true. Both must pass even on a build-only skip (§7.3).
    4. Stops at the `production` GitHub Environment for manual approval (required reviewer = developer).
-   5. After approval: builds and signs the phone release bundle, asserts its identity with the [bundle identity gate](ci-cd.md#bundle-identity-gate), checks the store listing for Play Console edits (§8.10), and uploads that exact AAB to Play via fastlane.
-   6. Generates Play changelog from previous release tag to HEAD.
+   5. After approval, generates the Play changelog from the previous release tag to the pinned SHA and rechecks the release PR against the pin.
+   6. Builds and signs the phone release bundle, asserts its identity with the [bundle identity gate](ci-cd.md#bundle-identity-gate), checks the store listing for Play Console edits (§8.10), and uploads that exact AAB to Play via fastlane.
    7. Creates annotated tag `release-v.1.6.0` on the pinned SHA.
    8. Pushes the tag.
    9. Merges the PR `release/release-v.1.6.0 → master` via `gh pr merge --merge --delete-branch --match-head-commit <pinned-sha>`. `--match-head-commit` aborts the merge if the PR head moved since guard ran — those untested commits would otherwise reach master through the merge.
@@ -247,12 +252,12 @@ Possible scenario: a release PR (`release/release-v.1.6.0 → master`) is open a
 
 ### 7.1 Reusable workflows
 
-`android_build_unified.yml` gains a `workflow_call` trigger alongside its existing triggers:
+`android_build_unified.yml` accepts a required ref for reusable calls.
 
 ```yaml
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -263,27 +268,23 @@ on:
         description: "Git ref to check out and build"
 ```
 
-The `actions/checkout` step uses `ref: ${{ inputs.ref || github.ref }}` to support both PR/push triggers and explicit calls.
+Only a direct `pull_request` with a PR payload targeting `dev` and no caller ref gets
+compile-only iOS checks. The required macOS job builds the Kotlin test sources, device
+targets, production framework, app and both Xcode test targets without creating or booting
+a simulator. Pushes to `dev` or `master`, PRs into `master` or other targets, manual unified
+runs, reusable calls and ambiguous contexts use [full verification](ci-cd.md#kmp-ios-kit-smoke-job).
+This includes all 21 simulator suites and the two-process installation epoch proof.
+A reusable call inherits the caller's event and always uses full mode, including when
+the caller was triggered by a PR.
 
-`ui_tests.yml` similarly gains:
+Both UI workflows require a `ref` for reusable calls. Production passes the guard SHA to
+each one and selects `test_suite: smoke` for Android. The weekly Android schedule and the
+manual `ui_tests.yml` bridge with `test_suite: ios` run independently of production.
 
-```yaml
-on:
-  workflow_dispatch:
-    inputs: ...
-  workflow_call:
-    inputs:
-      test_suite:
-        type: string
-        required: true
-      ref:
-        type: string
-        required: true
-```
+### 7.2 `android_deploy_prod.yml` composition
 
-### 7.2 `deploy_prod.yml` composition
-
-`deploy_prod.yml` runs as a single workflow with multiple jobs that depend on each other:
+The following excerpt shows the dependencies and conditions in
+[`android_deploy_prod.yml`](../.github/workflows/android_deploy_prod.yml).
 
 ```yaml
 on:
@@ -292,11 +293,11 @@ on:
       skip_ui_tests:
         type: boolean
         default: false
-        description: "Skip UI tests (use only when retrying after a known-good UI run)"
+        description: "Skip both Android and iOS UI tests on retry only if both passed for this SHA. Build checks are independent."
       skip_buid_checks:   # sic: the input's real name
         type: boolean
         default: false
-        description: "Skip build checks (use only when retrying after a known-good build)"
+        description: "Skip build checks on retry only if they passed for this SHA. Both UI suites still run unless skipped separately."
       allow_listing_overwrite:
         type: boolean
         default: false   # never the default; see wear-release-pipeline.md §8
@@ -308,12 +309,12 @@ concurrency:
 jobs:
   guard:
     # - validates branch ↔ TOML coherence + versionCode > master (§4.4)
-    # - pins HEAD SHA to outputs.sha for downstream jobs (§6.1 step 3)
+    # - checks out github.sha and verifies HEAD before exporting outputs.sha (§6.1 step 3)
     # - locates the open release PR and exposes outputs.pr_number
 
   build:
     needs: guard
-    if: ${{ !inputs.skip_buid_checks }}
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' && !inputs.skip_buid_checks }}
     uses: ./.github/workflows/android_build_unified.yml
     with:
       ref: ${{ needs.guard.outputs.sha }}
@@ -321,22 +322,47 @@ jobs:
 
   ui_tests:
     needs: [guard, build]
-    if: ${{ !inputs.skip_ui_tests }}
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          !inputs.skip_ui_tests }}
     uses: ./.github/workflows/ui_tests.yml
     with:
       test_suite: smoke
       ref: ${{ needs.guard.outputs.sha }}
     secrets: inherit
 
+  ios_ui_tests:
+    needs: [ guard, build ]
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          !inputs.skip_ui_tests }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios_ui_tests.yml
+    with:
+      ref: ${{ needs.guard.outputs.sha }}
+
   deploy:
-    needs: [guard, build, ui_tests]
-    if: ${{ always() && needs.guard.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.ui_tests.result == 'success' || needs.ui_tests.result == 'skipped') }}
+    needs: [guard, build, ui_tests, ios_ui_tests]
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' &&
+          needs.build.result == (inputs.skip_buid_checks && 'skipped' || 'success') &&
+          needs.ui_tests.result == (inputs.skip_ui_tests && 'skipped' || 'success') &&
+          needs.ios_ui_tests.result == (inputs.skip_ui_tests && 'skipped' || 'success') }}
     environment: production    # required reviewer gate
-    # ... fastlane deploy + tag + gh pr merge --match-head-commit <pinned-sha>
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.PUSH_TOKEN }}
+      # ... release PR recheck, phone upload, tag and merge at the pinned SHA
 
   deploy_wear:
     needs: [guard, deploy]
-    if: ${{ always() && needs.deploy.result == 'success' }}
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.guard.outputs.sha != '' && needs.deploy.result == 'success' }}
     uses: ./.github/workflows/android_deploy_wear.yml
     with:
       ref: ${{ needs.guard.outputs.sha }}
@@ -350,13 +376,34 @@ jobs:
 
 ### 7.3 Skip semantics
 
-`skip_ui_tests=true` is for retries where the developer has verified UI tests are healthy in a prior run and the deploy step itself failed. It is a new workflow run (not a re-run), so `build` will execute again. This is intentional: the build is fast and ensures we're deploying the exact current branch state.
+Both boolean inputs default to false. Use a skip only on a retry after the corresponding
+checks passed for the same SHA. The spelling `skip_buid_checks` is part of the dispatch API.
+With a successful guard, a nonempty pinned SHA and no cancellation, exactly these four
+combinations allow the phone job to proceed to the `production` environment gate.
 
-`skip_buid_checks=true` skips `build` the same way, for a retry after a build that passed in a prior run. `ui_tests` needs `build`, so a skipped build skips the UI tests too, whatever `skip_ui_tests` says.
+| `skip_buid_checks` | `skip_ui_tests` | `build` | `ui_tests` | `ios_ui_tests` |
+|---|---|---|---|---|
+| false | false | success | success | success |
+| true | false | skipped | success | success |
+| false | true | success | skipped | skipped |
+| true | true | skipped | skipped | skipped |
 
-`deploy` runs under `always()` so that a `build` or `ui_tests` skipped by its input does not skip it, and it accepts their `skipped` result. A failed or cancelled guard produces the same picture, because both jobs need the guard and are skipped with it. So `deploy` also requires `needs.guard.result == 'success'`. Without it, a failed guard reads as two requested skips. Run 38878876601 (2026-10-16) was that case. The guard stopped on a `BLOCKED` release PR (§8.11), `deploy` started anyway with nothing built or tested, and only its own release PR check before the upload stopped it. The gap opened when `skip_buid_checks` (e5651e58) widened `build == 'success'` to `success || skipped`.
+Both UI jobs keep `needs: [guard, build]`. The explicit `!cancelled()` status check
+overrides the implicit `success()` that would otherwise skip both jobs after a requested
+build skip. With `true/false`, **both UI jobs must run and pass**. Only `skip_ui_tests`
+requests their joint skip. Every dependency result must match the corresponding flag.
+Unexpected skips, a one-sided UI skip, failures, cancellations and an absent guard SHA
+block deployment. A blocked phone job also blocks Wear. The pre-upload PR recheck still
+applies to every eligible retry.
 
-For partial re-runs that don't change inputs (e.g., deploy step crashed on a transient error and you just want to retry it), use GitHub's native "Re-run failed jobs" UI button. This re-uses the existing run's results for upstream jobs.
+Run 38878876601 (2026-10-16) illustrates why the guard is checked independently. The guard
+rejected a `BLOCKED` release PR (§8.11), leaving its dependents skipped. The deployment
+condition at the time accepted those skips. Only the pre-upload PR recheck stopped the upload.
+
+Run `python3 -m unittest discover -s .github/scripts -p 'test_deploy_retry.py' -v` to
+check the workflow offline. It tests job scheduling and all 256 flag/result combinations.
+Exactly four must qualify under valid guard conditions and zero with an invalid guard,
+missing SHA or cancellation. No deployment or production credentials are needed.
 
 ### 7.4 Concurrency
 
@@ -373,7 +420,7 @@ For partial re-runs that don't change inputs (e.g., deploy step crashed on a tra
 Examples: detekt found an issue, build failed, smoke test failed, environment approval timed out.
 
 **Recovery:** fix and re-run.
-- For code issues: push the fix to the release branch, manually re-trigger `deploy_prod.yml` with default inputs.
+- For code issues: push the fix to the release branch, manually re-trigger `android_deploy_prod.yml` with default inputs.
 - For environment timeout: just re-trigger.
 - The version is already committed; no bump needed.
 
@@ -389,7 +436,7 @@ Examples: tag push got rate-limited, `gh pr merge` hit a transient API error.
 3. Push the tag: `git push origin release-v.X.Y.Z`.
 4. Merge the PR: `gh pr merge <number> --merge --delete-branch`.
 
-Do **not** re-run `deploy_prod.yml` in this state — it would attempt to upload to Play again with the same `versionCode`, which Play will reject. (The pipeline does not have a "resume from after Play" mode by design; this state is rare enough that manual recovery is acceptable.)
+Do **not** re-run `android_deploy_prod.yml` in this state — it would attempt to upload to Play again with the same `versionCode`, which Play will reject. (The pipeline does not have a "resume from after Play" mode by design; this state is rare enough that manual recovery is acceptable.)
 
 ### 8.3 Play upload partially succeeded then errored
 
@@ -412,7 +459,11 @@ The TOML in `master`/`dev` is untouched (cut commits to the new branch only). No
 
 ### 8.5 Need to skip UI tests
 
-Use `skip_ui_tests: true` input on `deploy_prod.yml` workflow_dispatch. Document the reason in the run's commit/PR description.
+On a new `android_deploy_prod.yml` dispatch, set `skip_ui_tests: true` only after verifying
+both suites passed on the pinned SHA. Leave `skip_buid_checks: false` to run the full build.
+Conversely, `skip_buid_checks: true` with `skip_ui_tests: false` retries both UI suites.
+Record the reason and prior evidence in the release PR. For unchanged inputs after a
+transient failure before upload, “Re-run failed jobs” reuses the upstream results.
 
 ### 8.6 Deploy guard rejected: release versionCode is not greater than master's
 
@@ -432,7 +483,7 @@ Example: a hotfix was cut and merged from master while a release branch was alre
    git commit -am "chore: re-bump after master advanced"
    git push --force-with-lease
    ```
-4. Re-trigger `deploy_prod.yml`. The guard now passes because the release `versionCode` is strictly greater than master's.
+4. Re-trigger `android_deploy_prod.yml`. The guard now passes because the release `versionCode` is strictly greater than master's.
 
 Nothing has been uploaded to Play, no tag exists, no merge happened — the fix is a rebase + re-bump cycle on the release branch only.
 
@@ -444,7 +495,7 @@ Examples: the configured Wear track id is wrong (the job prints every track id P
 
 **State:** the phone release is complete: uploaded, tagged, merged. Only the Wear upload is missing.
 
-**Recovery:** fix the cause, then use "Re-run failed jobs" in the same `deploy_prod.yml` run. After the release PR has merged, dispatching `android_deploy_wear.yml` with the tag `release-v.X.Y.Z` also works. Both are idempotent: a Wear versionCode already on the track ends in SKIP, with nothing uploaded.
+**Recovery:** fix the cause, then use "Re-run failed jobs" in the same `android_deploy_prod.yml` run. After the release PR has merged, dispatching `android_deploy_wear.yml` with the tag `release-v.X.Y.Z` also works. Both are idempotent: a Wear versionCode already on the track ends in SKIP, with nothing uploaded.
 
 A wrong track id is the exception: a re-run and a tag dispatch both replay the Fastfile of the pinned release commit, so correcting `WEAR_TRACK` on `dev` cannot reach them. Dispatch `android_deploy_wear.yml` on the tag with `wear_track` set to the right id from the printed list; it overrides the constant for that run only, and the decision step still fails unless the id exists on Play. Whatever its source, the id must name a non-public Wear track: it starts with `wear:` and is neither `wear:production` nor `wear:beta`, or the decision fails before looking at Play. Then correct `WEAR_TRACK` in `fastlane/Fastfile` on `dev` for the next release. The dispatch is available here because the Wear job starts only after the release PR has merged, which puts the workflow on `master`.
 
@@ -469,7 +520,7 @@ supply overwrites every listing text and replaces every image type the repositor
 "Re-run failed jobs" replays the run's pinned commit, so an adoption committed afterwards never reaches it.
 
 - **Phone DRIFT** (nothing is live yet):
-  - Keep Play's version: adopt, commit to the release branch and to `dev`, then start a **new** `deploy_prod.yml` dispatch on the release branch, which pins the new head.
+  - Keep Play's version: adopt, commit to the release branch and to `dev`, then start a **new** `android_deploy_prod.yml` dispatch on the release branch, which pins the new head.
   - Keep the repository's version: start a new dispatch with `allow_listing_overwrite: true`, which turns the DRIFT into a logged warning for that run only.
 - **Wear DRIFT** (the phone release is complete and merged; a retry, re-run or tag dispatch, always checks out the release commit):
   - Keep Play's screenshots: adopt them on `dev` so the next release carries them, then dispatch `android_deploy_wear.yml` on the tag with `skip_listing: true`. That run uploads the bundle alone and leaves the Play listing as it is.
@@ -489,12 +540,13 @@ The release PR check, in the guard job or right before the upload, found that th
   gh api repos/stslex/Workeeper/compare/master...<branch> --paginate --jq '.commits[] | select(.commit.verification.verified | not) | .sha'
   ```
   - The cut's bump: close the PR, delete the branch, and cut again from `dev` (§6.1 step 1).
-  - A commit pushed to the release branch (§6.2 step 2): replace it on the branch with a signed one, then start a new `deploy_prod.yml` dispatch, which pins the new head.
+  - A commit pushed to the release branch (§6.2 step 2): replace it on the branch with a signed one, then start a new `android_deploy_prod.yml` dispatch, which pins the new head.
   - A commit from `dev`: the owner decides between two options. (a) A history rewrite of `dev` that re-signs it. (b) Turn off "Require signed commits" in the `master` ruleset before dispatching the deploy, and turn it on again after the merge, then read the rules back with `gh api repos/stslex/Workeeper/rules/branches/master`. In (b), `master` is unprotected for the length of that run.
 - `BLOCKED` while the PR's checks are still running: dispatch again when they are green.
 - `DIRTY` or `BEHIND`: resolve, as for any PR.
 - `DRAFT`: mark the PR ready.
-- A moved head (the PR head is not the pinned SHA): §8.1.
+- A moved head, including a push while the run was queued, fails the PR check. The pin
+  stays fixed for that run. Start a new dispatch for the new commit (§8.1).
 - Still `UNKNOWN` after every read, or the PR could not be read: GitHub has not answered; dispatch again.
 
 ### 8.12 Release live, merge refused by the ruleset
@@ -526,7 +578,7 @@ One-time configuration after the migration code lands.
 **Branch protection rules (Settings → Branches):**
 - `master`:
   - Require pull request before merging.
-  - Require status checks: `build`, `pr_guard`.
+  - Require status checks: `Build and Unit Tests`, `KMP iOS kit smoke`, `Release bundle identity`, `pr_guard`.
   - Restrict who can push: include `github-actions[bot]` in bypass list, or use a PAT with bypass rights stored as `PUSH_TOKEN`.
 - `dev`: no protection required.
 

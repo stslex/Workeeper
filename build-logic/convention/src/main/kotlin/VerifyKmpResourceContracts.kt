@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import io.github.stslex.workeeper.CiVerificationTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -84,7 +85,7 @@ class KmpResourceVerificationPlugin : Plugin<Project> {
 }
 
 @DisableCachingByDefault(because = "Validates evaluated resource ownership without producing an artifact")
-abstract class VerifyKmpResourceContracts : DefaultTask() {
+abstract class VerifyKmpResourceContracts : DefaultTask(), CiVerificationTask {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val manifest: RegularFileProperty

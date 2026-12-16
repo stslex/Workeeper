@@ -12,7 +12,7 @@ run_smoke_gradle() {
 }
 
 run_identity_gate() {
-  python3 .github/scripts/assert_mvi_device_identities.py
+  ./gradlew :core:ui:mvi:verifyMviDeviceIdentities -PciVerification=true -Dorg.gradle.jvmargs=-Xmx3g --console=plain
 }
 
 smoke_exit_status() {

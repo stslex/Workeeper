@@ -318,6 +318,7 @@ convention-composeLibrary = { id = "workeeper.android.composeLibrary", version =
 convention-kmpComposeLibrary = { id = "workeeper.kmp.composeLibrary", version = "1.0" }
 convention-roomLibrary = { id = "workeeper.room.library", version = "1.0" }
 convention-lint = { id = "workeeper.lint.convention", version = "1.0" }
+convention-ciVerification = { id = "workeeper.ci.verification", version = "1.0" }
 
 [bundles]
 lifecycle = [

@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import io.github.stslex.workeeper.CiVerificationTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -84,7 +85,7 @@ private fun Task.reaches(terminal: Task, seen: MutableSet<String>): Boolean {
 }
 
 @DisableCachingByDefault(because = "Validates source ownership and alias wiring without producing an artifact")
-abstract class VerifyKmpSourceOwnership : DefaultTask() {
+abstract class VerifyKmpSourceOwnership : DefaultTask(), CiVerificationTask {
 
     @get:Input
     abstract val requiredSourceSets: SetProperty<String>

@@ -10,14 +10,15 @@ All workflow files live under `.github/workflows/`.
 
 | File | Trigger | Purpose |
 |---|---|---|
-| `android_build_unified.yml` | push to `master` or `dev` (skipped when every changed file is Markdown), every `pull_request`, `workflow_dispatch`, `workflow_call` | Android build/tests and release bundle identity remain independent. Native source resolution feeds separate simulator and device-link jobs; the required `KMP iOS kit smoke` aggregate validates both. Gates PRs. |
-| `ui_tests.yml` | weekly `schedule` (Mondays 05:00 UTC, against `dev`), `workflow_dispatch`, `workflow_call` | Smoke / regression UI tests on an emulator. Does not gate PRs; called by `android_deploy_prod.yml` with `test_suite=smoke`. |
+| `android_build_unified.yml` | push to `master` or `dev`, every `pull_request`, `workflow_dispatch`, `workflow_call` (no path filters) | Runs three parallel Linux producers feeding the fail-closed `Build and Unit Tests` gate, `Release bundle identity`, and the single `macos-26` `KMP iOS kit smoke` job. Gates PRs. |
+| `ui_tests.yml` | weekly `schedule` (Mondays 05:00 UTC, against `dev`), `workflow_dispatch`, `workflow_call` | Android emulator smoke and regression tests, production smoke gate and manual `test_suite=ios` bridge. |
+| `ios_ui_tests.yml` | `workflow_dispatch`, `workflow_call` | Release and manual iOS UI tests (`WorkeeperTests` / `WorkeeperUITests`, `recovery` and 5 Phase 9 replacement/crash scenarios), 21 `IOS` device links and `DYLD` sync proof. |
 | `mockup_gate.yml` | every `pull_request` **except** into `master`, `workflow_dispatch`, `workflow_call` | Runs `documentation/mockups/shell_gate.py` against the v3 shell mockup, plus its permanent known negative. Seconds; no emulator, no JDK, no secrets. |
 | `pr_guard.yml` | `pull_request` into `master` only | Fails any PR into `master` whose head branch is not `release/release-v.X.Y.Z`. |
 | `cut_release.yml` | `workflow_dispatch` only (`mode`: release / hotfix; `dry_run`) | Bumps the version (minor from `dev`, patch from `master`), makes the bump commit through the REST Git database API so that GitHub signs it, creates the `release/release-v.X.Y.Z` branch at it, proves the commit ([release cut and merge guards](#release-cut-and-merge-guards)) and opens the release PR. `dry_run` runs the same path on `ci/bump-dry-run-<run id>`, deletes that branch and opens no PR. Dispatched from `dev` for now ([release-flow.md](release-flow.md) §6.1). |
 | `sync_master_to_dev.yml` | push to `master` | Opens an automated PR propagating `master` (version bumps, hotfixes) back onto `dev`. |
-| `android_deploy_beta.yml` | `workflow_dispatch` only | Bumps version, generates a Play Store changelog, uploads to the Beta track via Fastlane, tags `beta-v<version>`. |
-| `android_deploy_prod.yml` | `workflow_dispatch` only | Same flow targeting the production track, tags `release-v<version>`, then calls `android_deploy_wear.yml`. |
+| `android_deploy_beta.yml` | `workflow_dispatch` only | Disabled pending beta channel restructuring. |
+| `android_deploy_prod.yml` | `workflow_dispatch` only | Pins the release SHA, gates the phone upload on build and UI results, tags `release-v.X.Y.Z`, merges the release PR and calls `android_deploy_wear.yml`. |
 | `android_deploy_wear.yml` | `workflow_call` from `android_deploy_prod.yml`; `workflow_dispatch` on a `release-v.X.Y.Z` tag | The release's Wear bundle to the Wear OS internal testing track ([Wear deployment](#wear-deployment)). |
 | `github_release_apk.yml` | push of `release-*` tag, `workflow_dispatch` | Builds the store-release APK and creates a GitHub Release with a generated changelog. |
 | `claude.yml` | issue / PR review / comment events | Runs `anthropics/claude-code-action@v1` when `@claude` is mentioned. |
@@ -30,83 +31,81 @@ manual dispatch, or inside the production deploy — never on a PR.
 
 ## Build and unit-test workflow
 
-`android_build_unified.yml` runs a single `build` job on `ubuntu-24.04`.
+`android_build_unified.yml` splits Android verification across three parallel `ubuntu-24.04`
+producer jobs (`android-unit-tests`, `android-assembly-goldens`, and `android-static-analysis`)
+that converge on the lightweight `build` gate job (`Build and Unit Tests`). See
+[ci-pipeline-refactor.md](feature-specs/ci-pipeline-refactor.md) for the topology and cache
+design.
 
 ### Setup steps
 
-1. **Checkout** with `actions/checkout@v4`.
-2. **Decrypt the keystore.** The `KEYSTORE` secret is a GPG-encrypted blob; the workflow pipes
-   it through `gpg -d --passphrase "$KEYSTORE_PASSPHRASE" --batch keystore.jks.asc`.
+1. **Checkout** with `actions/checkout@v4`. Each unified job uses `inputs.ref` for a pinned
+   caller revision or `github.sha` for the event commit, including the PR merge commit.
+2. **Decrypt the keystore** (`android-unit-tests`, `android-assembly-goldens`, `release-bundles`).
+   The `KEYSTORE` secret is a GPG-encrypted blob; the workflow pipes it through
+   `gpg -d --passphrase "$KEYSTORE_PASSPHRASE" --batch keystore.jks.asc`.
 3. **Java 21 (Temurin)** with `actions/setup-java@v4`, without its Gradle cache, then **Gradle
    User Home caching** with `gradle/actions/setup-gradle@v5`, which also covers the local build
-   cache (`caches/build-cache-1`). Only push runs on `master` and `dev` write; pull requests,
-   `workflow_dispatch` and `workflow_call` runs restore the closest entry they can read (for a
-   pull request: its own ref, its base branch and `master`) and save nothing. The action's own
-   default lets only the default branch write, hence the `cache-read-only` expression. A pull
-   request's entry is visible to that pull request alone, and setup-java's cache — one exact-key
-   entry per hash of every Gradle file and the version catalog, saved on every miss — wrote a
-   4–5 GB entry for each such pull request and pushed the repository past its 10 GB cache limit. The
-   major is pinned on purpose: v5 is the last whose caching is MIT. v6's default provider
-   (`enhanced`) is the proprietary `gradle-actions-caching` component under Gradle's Terms of Use,
-   and v6's `basic` provider has no restore keys, cleanup or deduplication, so it reproduces the
-   setup-java behavior above. Moving to v6 is a maintainer decision.
-4. **Generate `keystore.properties`** from the `KEYSTORE_KEY_ALIAS`,
-   `KEYSTORE_KEY_PASSWORD`, and `KEYSTORE_STORE_PASSWORD` secrets so Gradle can sign the dev
-   debug builds it needs for testing.
-5. **Decode `google-services.json`** for both variants from the `GOOGLE_SERVICES_JSON_STORE`
-   and `GOOGLE_SERVICES_JSON_DEV` secrets (each is a base64-encoded copy of the file).
+   cache (`caches/build-cache-1`). All four Linux jobs set `GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build`
+   so they share one Linux cache namespace. Only `android-assembly-goldens` writes on `push` to
+   `master` and `dev`; `android-unit-tests`, `android-static-analysis`, `release-bundles`, and all
+   `pull_request`, `workflow_dispatch`, and `workflow_call` runs use `cache-read-only: true` to
+   prevent competing cache saves. The major is pinned on purpose: v5 is the last whose caching is
+   MIT. v6's default provider (`enhanced`) is the proprietary `gradle-actions-caching` component under
+   Gradle's Terms of Use, and v6's `basic` provider has no restore keys, cleanup or
+   deduplication. Moving to v6 is a maintainer decision.
+4. **Generate `keystore.properties`** from `KEYSTORE_KEY_ALIAS`, `KEYSTORE_KEY_PASSWORD`, and
+   `KEYSTORE_STORE_PASSWORD`.
+5. **Decode `google-services.json`** for both variants from `GOOGLE_SERVICES_JSON_STORE` and
+   `GOOGLE_SERVICES_JSON_DEV`.
 6. **Copy CI-tuned Gradle properties** from `.github/properties/gradle-ci.properties` to
    `gradle.properties` and `.github/properties/gradle-convention-ci.properties` to
-   `build-logic/gradle.properties`. These override local memory settings for CI.
-7. **Restore the Kotlin/Native toolchain** (`~/.konan`, ~1 GB) with `actions/cache/restore@v4`.
-   Both jobs compute `konan-<RUNNER_OS>-kotlin-<kotlin>-<targets>` from the version catalog and
-   `gradle/kmp-native-targets.txt`. The convention configures targets from the same list.
-   `verifyKmpNativeTargets` compares the list with the evaluated targets after cache restore.
-   The restore falls back to the newest entry with the same Kotlin version. The key names
-   the target set because Kotlin/Native writes per-target content into `~/.konan` (the commonized
-   platform libraries and, on macOS, per-dependency compiler caches) and an exact hit is never
-   saved again; it does not hash the whole catalog, which holds `versionCode` and would re-key the
-   toolchain on every release. The job's last step saves the entry, only on a `master` or `dev`
-   push that missed the exact key. The Native device job runs the same script and save rule; its simulator sibling only restores.
-   The key carries no dependency fingerprint, so after a dependency bump on the same Kotlin version
-   and target set the macOS job rebuilds the bumped dependencies' compiler caches on every run
-   until the Kotlin version or the target set changes.
+   `build-logic/gradle.properties`.
+7. **Restore the Kotlin/Native toolchain** (`~/.konan`) with `actions/cache/restore@v4`.
+   `kmp_native_cache_key.py` computes `konan-<RUNNER_OS>-kotlin-<kotlin>-<targets>` on Linux and
+   adds `-xcode-<xcode_build>` on macOS. On `push` to `master`/`dev` only,
+   `android-assembly-goldens` (Linux) and `kmp-ios-kit-smoke` (macOS) save `~/.konan` on cache
+   miss after cleaning transient `*.lock`/`*.tmp` files and verifying zero `.kexe` files exist
+   under `~/.konan`.
 
 ### Verification steps
 
-```bash
-bash .github/scripts/run_with_resource_samples.sh ./gradlew assembleDebug --full-stacktrace
-python3 .github/scripts/android_gradle_checkpoint.py assembleDebugAndroidTest   # compiles the instrumented tests; running them still needs a device
-python3 -m unittest discover -s .github/scripts -p 'test_kmp_native_*.py'
-./gradlew -p build-logic :convention:check --rerun-tasks --no-build-cache --no-configuration-cache
-./gradlew :verifyKmpMigrationContracts verifyKmpNativeTargets --rerun-tasks --no-build-cache --no-configuration-cache
-./gradlew verifyPaparazziDebug --full-stacktrace   # visual gate, before anything can rewrite the tree
-./gradlew :lint-rules:test --rerun-tasks --no-build-cache --no-configuration-cache
-python3 -m unittest discover -s .github/scripts -p test_junit_identity.py
-python3 -m unittest discover -s .github/scripts -p test_android_gradle_checkpoint.py
-./gradlew detekt --rerun-tasks --no-build-cache --no-configuration-cache
-python3 documentation/personal_data_gate.py -v     # no real names/emails in tracked files
-python3 .github/scripts/android_gradle_checkpoint.py lintDebug
-mkdir -p build/kmp-verification
-touch build/kmp-verification/mvi-host-test-start
-./gradlew :core:ui:mvi:testAndroidHostTest --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-python3 .github/scripts/assert_mvi_host_identities.py
-./gradlew --stop; pkill -f '[o]rg.jetbrains.kotlin.daemon.KotlinCompileDaemon'   # frees the build daemons' memory (F01)
-bash .github/scripts/run_with_resource_samples.sh ./gradlew testDebugUnitTest --full-stacktrace \
-  -PwearUnitTestFlavors=store   # the property only on pull_request; other triggers run both Wear flavors
-./gradlew :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-  --tests '*ReleaseRuntimeBoundaryTest*' \
-  --rerun-tasks --no-build-cache --no-configuration-cache --full-stacktrace --console=plain
-```
+Unified verification uses `-PciVerification=true` with the build cache enabled except for
+the standalone convention checks. Under
+`-PciVerification=true`, `CiVerificationConventionPlugin` keeps compilation, KSP, DEX, resource
+processing, and Paparazzi goldens cacheable while disabling `UP-TO-DATE` and build-cache reuse on
+all test execution tasks (`Test`, `KotlinNativeTest`, `KotlinNativeSimulatorTest`), all
+`CiVerificationTask` verification tasks (`Verify*`, `Export*`, `Prove*`), `Detekt`, and
+`linkDebugTestIosArm64`, and cleans stale JUnit XML before each test task executes:
 
-The last line proves the Wear release boundary on **storeRelease**, the variant that ships: the
+- **`android-unit-tests`**: runs `testDebugUnitTest verifyHostUnitTestFloor :core:ui:mvi:verifyMviHostIdentities`
+  (passing `-PwearUnitTestFlavors=store` on `pull_request`, wrapped in `run_with_resource_samples.sh`),
+  then runs `:app:wear:assembleStoreRelease :app:wear:testStoreReleaseUnitTest -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --tests '*ReleaseRuntimeBoundaryTest*' :app:wear:verifyWearReleaseBoundaryIdentities` (reusing `~/.m2/repository/org/robolectric/` populated by `testDebugUnitTest` on the same runner)
+  and publishes **Unit Test Results** / **Detailed Unit Test Report**. `verifyHostUnitTestFloor`
+  enforces `gradle/verification/host-unit-test-floor.json` (`>= 386` fresh suites / `>= 3,043`
+  fresh testcases on store-only PR runs; both Wear flavors run on `dev`/`master` pushes) and
+  `:core:ui:mvi:verifyMviHostIdentities` asserts all 20 MVI host identities.
+- **`android-assembly-goldens`**: runs `assembleDebug`, stops build daemons, runs
+  `assembleDebugAndroidTest --max-workers=2`, and runs `verifyPaparazziDebug`.
+- **`android-static-analysis`**: runs `./gradlew -p build-logic :convention:check --no-build-cache --no-configuration-cache`,
+  `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster --no-configuration-cache`,
+  `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`,
+  `:lint-rules:test`, `.github/scripts/assert_wear_transport_gate.py`,
+  `documentation/personal_data_gate.py -v`, `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`
+  and the offline Xcode product and simulator lifecycle checks in `test_ios_products.sh`
+  and `test_ios_simulator.sh`.
+- **`build` (`Build and Unit Tests`)**: `if: always()`, inspects `needs.android-unit-tests.result`,
+  `needs.android-assembly-goldens.result`, and `needs.android-static-analysis.result` and fails
+  closed unless all three equal `success`.
+
+The Wear release test proves the boundary on **storeRelease**, the variant that ships: the
 release runtime is the connected owner-backed runtime of
 [wear-paired-transport.md](feature-specs/wear-paired-transport.md) §7.7, no synthetic source or
 acceptance receiver is reachable, with an empty cache the Tile declares no freshness interval, and
 the release factory's runtime forwards the phone's change signal
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §10.1). The release boundary test, M-S20's
 named test, runs only here.
-The `Assert Wear transport privacy gate` step of the same job runs
+The `Assert Wear transport privacy gate` step of `android-static-analysis` runs
 `.github/scripts/assert_wear_transport_gate.py` (self-test first): no tracked Kotlin source names
 the Data Layer outside the four allowlisted files
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §8), matched as whole repository paths,
@@ -134,37 +133,13 @@ name and **runs** by execution. The two Wear flavors share test names, so on pul
 **tests** is unaffected and **runs** drops by the dev flavor's Wear test executions, by design.
 Heap, `forkEvery` and timeouts are unchanged.
 
-If the unit-test step fails, `unit-test-failure-results` retains its JUnit XML and the Wear
-press gate's before/held PNGs. If Native tests or their identity oracle fail,
-`kmp-ios-kit-smoke-failure-results` uploads the simulator XML and freshness markers before
-device linking starts. The final `kmp-ios-kit-smoke-results` artifact still includes the full
-Native results and device executable after linking.
+If `android-unit-tests` fails, `unit-test-failure-results` retains its JUnit XML and the Wear
+press gate's before/held PNGs. Only full `kmp-ios-kit-smoke` runs upload
+`kmp-ios-native-results-<run_id>-<run_attempt>` with Native XML reports and install-epoch relaunch receipts.
 
-For an executed CI gate, dispatch the workflow with `execute_unit_tests=true`: the unit-test step then adds `--no-build-cache` and every test task it owns executes, while a re-run of the same PR restores the build cache the latest `master` or `dev` push saved (pull-request runs save none) and executes whatever that cache does not cover.
-
-`assembleDebugAndroidTest` and `lintDebug` each publish a neutral `Android checkpoint (<phase>)`
-check on the checked-out commit. Its `external_id` is `<run ID>/<attempt>/<phase>`. Read the
-latest JSON from `output.summary` through the GitHub Checks API using the checkout SHA, run ID,
-and attempt. Each phase has one writer and publishes every 30 seconds. Samples include UTC time,
-the last observed Gradle task, available memory, free and total swap, and workspace disk space
-in MiB. Assembly uses a separate observer process that can publish after the wrapper exits.
-Assembly samples add the task timestamp and any outcome Gradle printed, wrapper and Gradle
-client liveness, same-cgroup Gradle daemon PIDs, and baseline-relative cgroup v2 `oom` and
-`oom_kill` counts when readable. The observer publishes as soon as the wrapper sees a Gradle
-failure marker or obtains the client's exit code or terminating signal. The Gradle client still
-supplies the step's exit status. If the runner disappears, the final retrieved sample confirms
-state at its timestamp and the terminal cause may be unknown.
-
-Two steps run inside `.github/scripts/run_with_resource_samples.sh`, `Build with Gradle` and
-`Run Unit Tests`. The wrapper writes a `[res]` sample block into each step's log every 15 s:
-`uptime`, `free -m`, one `vmstat` row (si/so/wa/st), `df -h /`, `du -sh /tmp` under a 5 s
-`timeout` (the JVM's default temp dir on Linux; a local root gate wrote ~7 GiB of transient temp,
-with Robolectric's native-runtime extraction as the candidate), PSI for cpu/memory/io, and the
-eight largest processes by RSS. A sample whose `du` exceeds 5 s has no `/tmp` line. The samples
-live in the step log rather than an artifact because a runner that receives a shutdown signal
-cancels every later step and `failure()` is false on cancellation. The cause of the Wear stack's
-mid-step runner shutdowns is unmeasured; these samples are the instrument for the next occurrence.
-On `Build with Gradle` they are the dev baseline a new compile target's cost is read against.
+`android-unit-tests` wraps `Run Unit Tests` inside `.github/scripts/run_with_resource_samples.sh`. The wrapper
+writes a `[res]` sample block into the step log every 15 s (`uptime`, `free -m`, `vmstat`, `df -h /`,
+`du -sh /tmp` under a 5 s timeout, PSI metrics, and top eight RSS processes).
 
 `:app:wear:assembleStoreRelease` is a compile-and-R8 gate, not a release. The Crashlytics Gradle
 plugin adds `uploadCrashlyticsMappingFile<Variant>` to `assemble<Variant>` whenever the variant's
@@ -175,9 +150,9 @@ upload, so the one PR job that builds a phone release variant, `Release bundle i
 `uploadCrashlyticsMappingFileRelease` and proves the exclusion with a dry run on every run
 ([Bundle identity gate](#bundle-identity-gate)).
 
-Order is load-bearing twice over. `verifyPaparazziDebug` runs first so the goldens are compared
-against the tree as checked out, before any step could rewrite it. `:lint-rules:test` runs before
-`detekt`, since detekt is what consumes the jar those tests cover.
+`android-assembly-goldens` compares goldens against the tree as checked out (`verifyPaparazziDebug`
+after `assembleDebug` and `assembleDebugAndroidTest`), and `android-static-analysis` verifies
+the custom Detekt rules via both `detekt` (which depends on `:lint-rules`) and `:lint-rules:test`.
 
 Every repo-wide spelling above also covers the KMP-shaped `:core:ui:kit`, `:core:ui:navigation`,
 `:core:ui:mvi`, `:core:ui:start-mode`, `:core:ui:plan-editor`, `:feature:image-viewer`,
@@ -285,11 +260,8 @@ the self-test, runs the gate on both real AABs (the Wear gate runs even after th
 so one run reports both, but not when the bundle build failed), and runs the swap control: the Wear AAB checked with
 `--role phone` must exit 1 with G5 among the failures, so the control cannot pass on an identity
 mismatch alone. It is a job of its own because the phone release bundle compiles every module's
-release variant and the build job's worst green run took 47.1 of its 60 minutes. It uses no Gradle
-caching, neither `setup-java`'s nor the build cache: the repository's Actions cache is near its
-10 GB limit, and setup-gradle keys its Gradle User Home entry by job, so caching here would add a
-second entry beside the build job's on every `master` and `dev` push. Every run is therefore a
-clean, executed build, and `--no-build-cache` keeps it so if a cache is ever added back.
+release variant; to avoid adding a competing cache entry, it shares the Linux `build` Gradle
+cache key in `cache-read-only: true` mode with `--build-cache` (never writing cache entries).
 
 PR CI must not upload mapping files (F07 above). The phone release variant uploads its mapping
 unconditionally, so the job's task list carries `-x :app:store:uploadCrashlyticsMappingFileRelease`,
@@ -376,99 +348,73 @@ property of the workflow.
 
 ## KMP iOS kit smoke job
 
-`KMP iOS kit smoke` is the stable required aggregate in the unified workflow. It depends on
-source resolution and two independent execution jobs:
+`KMP iOS kit smoke` is a required job on one `macos-26` runner with Xcode 26.6, JDK 21
+and a 180-minute timeout. It checks out once and logs event, target, mode, actual SHA and
+tree. Compare the PR merge checkout with the branch head when reconciling manual results.
 
-| Job | Runner and budget | Required work |
-| --- | --- | --- |
-| `Resolve Native source` | Ubuntu 24.04, 10 minutes | Resolve the event SHA, or explicit reusable-workflow ref, once to an immutable SHA and tree |
-| `KMP iOS simulator` | macOS 26, 150 minutes | All 21 evaluated simulator tasks, exact identities, two-process epoch persistence and real syscall synchronization observation |
-| `KMP iOS device links` | macOS 26, 120 minutes | All 21 evaluated device-link tasks and fresh, nonempty IOS executable inspection |
-| `KMP iOS kit smoke` | Ubuntu 24.04, 15 minutes | Require successful children and independently verify their archived evidence |
+| Invocation of `android_build_unified.yml` | iOS verification |
+|---|---|
+| Direct `pull_request` with a PR payload targeting `dev` and no caller ref | Compile-only |
+| Other PRs including releases into `master`, pushes to `dev` or `master` | Full |
+| Manual runs, reusable calls, any supplied ref or ambiguous context | Full |
 
-The children each check out the resolved SHA, select Xcode 26.6 and JDK 21, restore the existing
-Gradle/Kotlin Native caches, configure ephemeral signing material, and export the verified
-Gradle model. They use their own checkout and outputs. Device linking generates its schema
-fixtures through its compilation dependencies and never boots or consumes a simulator.
-The simulator job alone owns and deletes a test simulator. Neither job signs an Apple bundle,
-builds an Xcode app, or publishes a framework.
+Reusable workflows inherit their caller's event. The selector checks for a direct invocation
+before accepting the PR context. Both modes verify the Native roster, export the evaluated
+model and compile `iosArm64` production targets across the 21 roster modules.
 
-The [Native identity roster](../gradle/kmp-native-identities.json) independently supplies the
-required modules and exact cases. The evaluated model supplies each module's build directory,
-test/link task, JUnit directory and simulator/device executable. The launcher forces execution
-with `--rerun-tasks --no-build-cache --no-configuration-cache --continue --full-stacktrace
---console=plain`; simulator execution also uses `--no-parallel`. It saves the complete Gradle log,
-actual process exits and arguments. Acceptance requires one nonzero `N actionable tasks: N
-executed` summary and an executed terminal for every selected module.
+- **Compile-only.** `:compileKmpIosPrChecks` includes each module's
+  `compileTestKotlinIosSimulatorArm64`. No simulator is created or booted, no Native test
+  binaries are linked, and no tests, runtime identity checks, epoch launches, simulator
+  cleanup or runtime artifact upload run.
+- **Full.** `:verifyKmpIosSimulatorTests :compileKmpIosDeviceTargets` executes all 21
+  simulator test binaries on one dedicated simulator via `IosSimulatorSerial`. It checks
+  fresh XML for 1,039 required identities and runs `:app:ios:proveIosInstallEpochRelaunch`
+  in two processes. `with_ios_simulator.sh` deletes its simulator on exit. Only full runs
+  attempt the Native evidence upload, including on failure. Missing evidence fails the job.
 
-The XML oracle parses every report, checks freshness against the launch marker, reconciles
-suite counts with actual cases, rejects failures/skips/errors/duplicate identities, and requires
-every roster identity exactly once. Additional passing cases are counted. The epoch proof runs
-the exact public-storage case in two sequential Native processes and checks distinct PIDs and
-launch IDs, a shared fresh nonce, owned simulator paths, off-Main storage and matching file
-hashes. The sync proof injects a test-only Darwin interposer into a separate isolated Native
-storage case. It observes actual `openat`, `write`, `fsync`, `linkat` and `unlinkat` operations.
-The candidate must be created as an empty regular file with exclusive creation and symlink
-protection. The trace binds its path and device/inode identity, requires every candidate write
-before synchronization and publication, and rejects later writes through the canonical path.
-Directory synchronization must complete between publication and cleanup and again after cleanup.
-The production implementation is not replaced by a test model.
-See the [ownership map](feature-specs/kmp-verification-ownership.md) and
-[installation-epoch contract](feature-specs/kmp-phase-7-20c-ios-install-epoch.md#verification-and-review).
+Both modes run Debug `xcodebuild build-for-testing` with fresh derived data,
+`generic/platform=iOS Simulator`, `EXCLUDED_ARCHS=x86_64` and `WORKKEEPER_CI_GRADLE=YES`.
+`check_ios_products.sh` verifies the production `WorkeeperKit.framework`, `Workeeper.app`,
+`WorkeeperTests.xctest`, `WorkeeperUITests-Runner.app`, its `WorkeeperUITests.xctest` and
+exactly one nonempty regular `.xctestrun` file. No simulator may be booted during this build.
+See [local reproduction](testing.md#ios-checks-on-macos).
 
-Each child records source SHA/tree, event SHA, workflow SHA/ref, source workflow hash,
-repository/run/attempt, toolchain and configuration hashes, task summary, markers and a file
-inventory with sizes, timestamps and SHA-256 digests. The toolchain includes the real macOS
-build, machine architecture, Xcode and JDK builds, and both SDK versions and builds. The simulator
-also records the booted device's runtime identifier, version and build, bound to the device used
-by both storage proofs. Artifact names include role, run and producer attempt. The simulator archive contains every model-derived XML result, each required
-pre-open fixture file, all relaunch/sync receipts and logs, the observer library and the Apple-host
-simulator executable. The device archive contains all 21 binary inspection records and the
-Apple-host device executable: the other 20 binaries are inspected, not archived. Each required
-file is checked individually before upload. Failure collection retains existing model-derived
-XML, fixture, epoch and sync diagnostics even when a required file is missing.
+On pushes to `master`/`dev`, `:core:ui:navigation:linkDebugTestIosArm64` warms the device
+compiler cache. The job checks both `ios_simulator_arm64-*` and `ios_arm64-*` caches before
+saving. Compare the requested Kotlin/Native key, including the Xcode build, with the key
+actually restored. A fallback restore cannot establish the 15-minute warm PR goal.
 
-The aggregate runs under `always()`. Cancelled, failed, skipped or missing children cannot
-succeed. Its JavaScript action uses the runner's artifact transport credentials internally to
-retrieve the exact uploaded artifact IDs; credentials are never forwarded to signed storage
-URLs. The aggregate's Python verifier uses the job's GitHub token for artifact metadata and
-producer-job REST reads. It accepts HTTPS redirects within `api.github.com` and fails verification
-when REST access fails, reporting the operation and any HTTP status. The raw archive SHA-256
-must match both the upload output and GitHub artifact metadata. The aggregate verifies the artifact's run and event head, exact path inventory and
-file hashes, then replays the Gradle, model, XML, epoch and sync validators from the extracted
-archive. It rejects unsafe archive paths and links. Model-derived upload patterns preserve
-literal bracket paths; matcher escaping alone does not establish support for filenames rejected
-by the artifact service.
+## iOS UI test workflow
 
-The intended checkout SHA is distinct from the event SHA and workflow SHA. On pull requests,
-the event SHA is the tested merge commit; REST artifact metadata identifies the PR head. A
-reusable workflow may explicitly select another source ref. Each identity is checked in its
-own role. A targeted retry can reuse a successful sibling's earlier attempt only when its
-receipt belongs to the same run/source/workflow and the producer's actual attempt has a unique
-successful job. A future or inconsistent attempt fails. Both producer receipts must include their
-runner image revisions, and the aggregate prints them. A difference in the image revision alone
-can pass. Every other shared toolchain field and the required Gradle input hashes must match.
+`ios_ui_tests.yml` runs ONLY on `workflow_dispatch` and `workflow_call` (invoked by
+`android_deploy_prod.yml`, skippable via `skip_ui_tests`) — never on PRs or `dev` merges. Before
+`ios_ui_tests.yml` reaches the default branch (`master`, per
+[wear-release-pipeline.md](feature-specs/wear-release-pipeline.md) F13), `ui_tests.yml` exposes a
+`test_suite: ios` dispatch bridge (`gh workflow run ui_tests.yml --ref <branch> -f test_suite=ios`)
+so `ios_ui_tests.yml` can be manually verified from `dev` or feature branches without triggering
+Android UI tests. Both the bridge and the iOS checkout use `${{ inputs.ref || github.sha }}`.
+An explicit ref takes precedence. Otherwise, even if the branch advances while the run is
+queued, the job checks out the dispatch commit. The job runs on `macos-26` with Xcode 26.6
+and read-only Gradle/`~/.konan` caches.
 
-The Native aggregate has job-scoped `contents: read` and `actions: read`. The production release
-workflow grants the reusable build job the permissions needed by its checks, including
-`actions: read` for the aggregate. Events, concurrency and unrelated checks are unchanged. The cache
-key remains `konan-<os>-kotlin-<version>-<sorted targets>` with the existing restore prefix. Only
-master/dev push runs may write caches. Within the macOS pair, only the device job may write;
-the simulator reads caches, avoiding competing writers for the same toolchain key.
-
-Local commands and owned simulator setup are in [Running tests](testing.md#running-tests).
-The helper controls run with `python3 -m unittest discover -s .github/scripts -p
-'test_kmp_native_*.py'`. They exercise child status, provenance, digest, archive structure,
-individual missing files, task execution, complete simulator replay and device inspection,
-including an earlier successful producer attempt. Real Native mutation controls separately
-establish that omitted or misordered synchronization fails and an equivalent helper extraction
-passes. Hosted Xcode 26.6 execution remains required; local Xcode 27 evidence is supplementary.
+1. Verifies 21 distinct, fresh `IOS` device test binaries inside the checkout via
+   `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain`
+   (`/usr/bin/vtool -show-build`).
+2. Boots an owned `iPhone 17 Pro` simulator and runs `.github/scripts/prove_ios_install_epoch_sync.py`
+   (checking `openat`/`write`/`fsync`/`linkat`/`unlinkat` via `ios_install_epoch_sync_observer.c`).
+3. Runs the slimmed `.github/scripts/run_ios_app.py`: builds `Workeeper` once (`build-for-testing`),
+   stops JVM daemons before simulator launch, adds the static picker fixture
+   `iosApp/WorkeeperUITests/Fixtures/workeeper-picker.png`, verifies all 9 positive
+   `WorkeeperTests`/`WorkeeperUITests` identities + `recovery` sentinel, builds the Debug
+   replacement fixture once (`WORKKEEPER_REPLACEMENT_FIXTURE=YES`), stops daemons, and validates all
+   5 Phase 9 replacement/crash checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`).
+4. Retains `.xcresult` bundles and logs in `ios-ui-tests-<run_id>-<run_attempt>` (`if: always()`).
 
 ## UI test workflow
 
 `ui_tests.yml` triggers three ways: a weekly `schedule` (cron `0 5 * * 1` — Mondays
 05:00 UTC), `workflow_dispatch` exposing a `test_suite` choice (`smoke` / `regression` /
-`all`), and `workflow_call` taking `test_suite` plus a `ref` to test.
+`all` / `ios`), and `workflow_call` taking `test_suite` plus a `ref` to test.
 `android_deploy_prod.yml` calls it with `test_suite=smoke` as a deploy gate, skippable on
 retries via its `skip_ui_tests` input.
 
@@ -506,7 +452,7 @@ Two parallel jobs (`smoke-tests` and `regression-tests`) gate their own executio
    with a small heap for the connected phase
    (`-Dorg.gradle.jvmargs=-Xmx3g --max-workers=2`) so the emulator keeps its headroom.
 
-The Smoke job then runs `assert_mvi_device_identities.py` even when the Gradle command failed, so
+The Smoke job then runs `./gradlew :core:ui:mvi:verifyMviDeviceIdentities -PciVerification=true -Dorg.gradle.jvmargs=-Xmx3g --console=plain` even when the Gradle command failed, so
 the two required MVI cases cannot disappear behind another module's failure or a green zero-test
 task. The original Gradle failure still takes precedence after the identity verdict is captured.
 
@@ -554,25 +500,21 @@ package name to `io.github.stslex.workeeper`.
 
 ### Beta and production deployments
 
-Both `android_deploy_beta.yml` and `android_deploy_prod.yml` are manually triggered. They share
-this flow:
+Beta deployment is disabled. Production uses the version committed by `cut_release.yml`.
+The guard in `android_deploy_prod.yml` checks out `github.sha` and verifies that `HEAD`
+matches the nonempty dispatch SHA. It validates the release branch, TOML and open PR and
+supplies that SHA to the full unified build, Android smoke, iOS UI and deployment.
+The [retry matrix](release-flow.md#73-skip-semantics) applies only to a successful guard with
+a nonempty SHA in a run free of cancellation. Both inputs default to false.
 
-1. Decrypt the keystore.
-2. Run `./.github/scripts/update_versions.sh` to bump `versionName` / `versionCode` in
-   `gradle/libs.versions.toml`.
-3. Read the new version values back from the TOML.
-4. Resolve the previous tag (`beta-v*` first if it exists, otherwise `release-v*`, otherwise
-   the first commit).
-5. Run `./.github/scripts/generate_changelog.sh "$FROM_TAG" "$TO_TAG" play "$VERSION_CODE"` to
-   write Play Store metadata (the `play` mode lays out the changelog under
-   `fastlane/metadata/`).
-6. Set up Ruby 3.3, install bundled gems with cache.
-7. Set up JDK 21, write `keystore.properties`, decode `play_config.json` and the store
-   `google-services.json`.
-8. Run `bundle exec fastlane beta` or `bundle exec fastlane deploy`.
-9. Commit the version bump and changelog under the `github-actions[bot]` identity.
-10. Create an annotated tag `beta-v<version>` or `release-v<version>` and push using the
-    `PUSH_TOKEN` secret.
+- `skip_buid_checks` skips the unified build only. Both UI jobs still need `guard` and `build`
+  and must succeed unless `skip_ui_tests` was also requested.
+- `skip_ui_tests` skips the two UI suites together. The build must succeed unless explicitly
+  skipped. Unexpected skips, failures and cancellations block deployment.
+
+After `production` environment approval the phone job checks out the pin, generates the
+changelog and rechecks the release PR against that SHA before invoking the Play lane.
+Only a successful upload, tag and merge allow the downstream Wear job.
 
 ### Wear deployment
 
@@ -776,7 +718,7 @@ Generated at build time on CI (never committed):
 CI Gradle property overrides live under `.github/properties/`:
 
 - `gradle-ci.properties` is copied over `gradle.properties` on Linux jobs to tune memory and parallelism.
-- `gradle-macos-ci.properties` is copied over `gradle.properties` across all three `macos-26` producer jobs (`kmp-ios-simulator`, `kmp-ios-app`, `kmp-ios-device`) with `-Xmx3584m`, `-Xmx2g` Kotlin daemon, and `org.gradle.workers.max=2` to fit 7 GB runners while keeping identical `gradle.properties` hashes.
+- `gradle-macos-ci.properties` is copied over `gradle.properties` on the single `macos-26` job (`kmp-ios-kit-smoke`) and `ios_ui_tests.yml` with `-Xmx3584m`, `-Xmx2g` Kotlin daemon, and `org.gradle.workers.max=2` to fit 7 GB runners.
 - `gradle-convention-ci.properties` is copied over `build-logic/gradle.properties`.
 
 For local development, `keystore.properties` and the `google-services.json` files are not
@@ -804,8 +746,9 @@ without overwriting each other.
 | Workflow | Action | `check_name` |
 |---|---|---|
 | `android_build_unified.yml` | `EnricoMi/publish-unit-test-result-action@v2` | `Unit Test Results` |
-| `android_build_unified.yml` | job check run (no reporting action) | `KMP iOS kit smoke` |
-| `android_build_unified.yml` | job check run (no reporting action) | `Release bundle identity` |
+| `android_build_unified.yml` | job check run (`build`) | `Build and Unit Tests` |
+| `android_build_unified.yml` | job check run (`kmp-ios-kit-smoke`) | `KMP iOS kit smoke` |
+| `android_build_unified.yml` | job check run (`release-bundles`) | `Release bundle identity` |
 | `android_build_unified.yml` | `mikepenz/action-junit-report@v4` | `Detailed Unit Test Report` |
 | `ui_tests.yml` (smoke job) | EnricoMi | `Smoke UI Test Results (API 34)` |
 | `ui_tests.yml` (smoke job) | mikepenz | `Detailed Smoke Test Report (API 34)` |
@@ -825,9 +768,9 @@ When adding new reporting jobs (e.g. for additional API levels or test types), p
 
 ## Branch model
 
-- `master` is the long-lived main branch. Pushes to `master` and `dev` retrigger the unified build,
-  unless every changed file is Markdown; only those push runs write the Gradle and Kotlin/Native
-  caches.
+- `master` is the long-lived main branch. Pushes to `master` and `dev` unconditionally retrigger the
+  unified build (no path filters); only those push runs write the Gradle (`android-assembly-goldens`
+  and `kmp-ios-kit-smoke`) and Kotlin/Native caches.
 - `dev` is used for ongoing development; PRs typically open against `dev`. The unified build
   runs for any PR target.
 - Release tags follow `beta-v<version>` and `release-v<version>` and are produced by the deploy

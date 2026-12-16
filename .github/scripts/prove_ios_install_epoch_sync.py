@@ -10,11 +10,11 @@ import subprocess
 import time
 import uuid
 
-from kmp_native_model import load_model, read_json
-
 IDENTITY = "io.github.stslex.workeeper.app.ios.IosInstallEpochSourceTest.orphanCandidateIsNeverAdopted"
 PREFIX = "WORKEEPER_EPOCH_SYNC "
 SOURCE = Path(__file__).with_name("ios_install_epoch_sync_observer.c")
+DEFAULT_BINARY = Path("app/ios/build/bin/iosSimulatorArm64/debugTest/test.kexe")
+DEFAULT_OUTPUT = Path("app/ios/build/install-epoch-sync")
 
 
 def require(value, message):
@@ -43,22 +43,30 @@ def validate_operations(rows, nonce, simulator):
     require(Path(publication["target"]) == directory / "install_epoch", "wrong canonical destination")
     require(publication["size"] == 36 and not publication["directory"], "candidate is not a completed epoch")
     identity = (publication["device"], publication["inode"])
-    opens = [row for row in rows if row["operation"] == "openat" and row["path"] == str(candidate)
-             and row["result"] >= 0]
+    opens = [row for row in rows if row["operation"] == "openat" and row["path"] == str(candidate) and row["result"] >= 0]
     require(len(opens) == 1, "missing or ambiguous candidate creation")
     opened = opens[0]
-    require(all(opened.get(flag) is True for flag in ("create", "exclusive", "no_follow")),
-            "candidate creation was not exclusive and symlink-safe")
-    require((opened["device"], opened["inode"]) == identity and opened.get("regular") is True and opened["size"] == 0,
-            "opened a different candidate")
+    require(
+        all(opened.get(flag) is True for flag in ("create", "exclusive", "no_follow")),
+        "candidate creation was not exclusive and symlink-safe",
+    )
+    require(
+        (opened["device"], opened["inode"]) == identity and opened.get("regular") is True and opened["size"] == 0,
+        "opened a different candidate",
+    )
     candidate_sync = [row for row in rows if row["operation"] == "fsync" and row["path"] == str(candidate)]
     require(len(candidate_sync) == 1, "missing or ambiguous candidate fsync")
     synced = candidate_sync[0]
     require(synced["result"] == 0 and synced["size"] == 36 and not synced["directory"], "candidate fsync failed")
     require((synced["device"], synced["inode"]) == identity, "synced a different candidate")
     require(synced["sequence"] < publication["sequence"], "candidate fsync followed publication")
-    writes = [row for row in rows if row["operation"] == "write" and row["result"] > 0
-              and (row["path"] == str(candidate) or (row["device"], row["inode"]) == identity)]
+    writes = [
+        row
+        for row in rows
+        if row["operation"] == "write"
+        and row["result"] > 0
+        and (row["path"] == str(candidate) or (row["device"], row["inode"]) == identity)
+    ]
     require(writes, "candidate writes were not observed")
     require(all((row["device"], row["inode"]) == identity for row in writes), "wrote a different candidate")
     require(all(opened["sequence"] < row["sequence"] for row in writes), "candidate write preceded creation")
@@ -72,10 +80,14 @@ def validate_operations(rows, nonce, simulator):
     directory_sync = [row for row in rows if row["operation"] == "fsync" and row["path"] == str(directory)]
     require(all(row["result"] == 0 and row["directory"] for row in directory_sync), "directory fsync failed")
     require(len({(row["device"], row["inode"]) for row in directory_sync}) == 1, "synced different directories")
-    require(any(publication["sequence"] < row["sequence"] < removed["sequence"] for row in directory_sync),
-            "publication directory was not synced before cleanup")
-    require(any(removed["sequence"] < row["sequence"] for row in directory_sync),
-            "candidate cleanup directory was not synced")
+    require(
+        any(publication["sequence"] < row["sequence"] < removed["sequence"] for row in directory_sync),
+        "publication directory was not synced before cleanup",
+    )
+    require(
+        any(removed["sequence"] < row["sequence"] for row in directory_sync),
+        "candidate cleanup directory was not synced",
+    )
     return "exclusive candidate creation; candidate fsync before publication; directory fsync before cleanup; cleanup directory fsync"
 
 
@@ -87,7 +99,7 @@ def exact_case(log):
 
 
 def validate_receipt(output, binary, *, toolchain, invocation_root=None):
-    receipt = read_json(output / "receipt.json")
+    receipt = json.loads((output / "receipt.json").read_text(encoding="utf-8"))
     require(receipt["exit_code"] == 0, "Native process did not exit successfully")
     require(receipt["xcode"] == toolchain["xcode"], "observer Xcode differs from execution job")
     require(receipt["sdk"] == toolchain["iphonesimulator_sdk"], "observer SDK differs from execution job")
@@ -96,9 +108,12 @@ def validate_receipt(output, binary, *, toolchain, invocation_root=None):
     require(len(compiled) == 16, "unexpected observer compiler invocation")
     for index in (13, 15):
         compiled[index] = str(original_root / compiled[index])
-    expected = compiler_command(receipt["sdk"], toolchain["iphonesimulator_sdk_path"],
-                                original_root / ".github/scripts/ios_install_epoch_sync_observer.c",
-                                original_root / output / "observer.dylib")
+    expected = compiler_command(
+        receipt["sdk"],
+        toolchain["iphonesimulator_sdk_path"],
+        original_root / ".github/scripts/ios_install_epoch_sync_observer.c",
+        original_root / output / "observer.dylib",
+    )
     require(compiled == expected, "observer compiler invocation differs")
     require(receipt["binary_sha256"] == digest(binary), "Native executable differs")
     require(receipt["observer_source_sha256"] == digest(SOURCE), "observer source differs")
@@ -111,20 +126,47 @@ def validate_receipt(output, binary, *, toolchain, invocation_root=None):
     require(rows == recorded, "parsed operations differ from Native log")
     require(receipt["started_ns"] < receipt["ended_ns"], "invalid execution interval")
     require(str(uuid.UUID(receipt["nonce"])) == receipt["nonce"], "invalid nonce")
-    require(receipt["command"] == ["xcrun", "simctl", "spawn", receipt["simulator"], str(original_root / binary),
-                                  f"--ktest_filter={IDENTITY}", "--ktest_logger=GTEST"], "wrong Native invocation")
+    require(
+        receipt["command"]
+        == [
+            "xcrun",
+            "simctl",
+            "spawn",
+            receipt["simulator"],
+            str(original_root / binary),
+            f"--ktest_filter={IDENTITY}",
+            "--ktest_logger=GTEST",
+        ],
+        "wrong Native invocation",
+    )
     return validate_operations(rows, receipt["nonce"], receipt["simulator"])
 
 
 def compiler_command(version, sdk, source, library):
-    return ["xcrun", "--sdk", "iphonesimulator", "clang", "-arch", "arm64",
-            f"-mios-simulator-version-min={version}", "-isysroot", sdk,
-            "-Wall", "-Wextra", "-Werror", "-dynamiclib", str(source), "-o", str(library)]
+    return [
+        "xcrun",
+        "--sdk",
+        "iphonesimulator",
+        "clang",
+        "-arch",
+        "arm64",
+        f"-mios-simulator-version-min={version}",
+        "-isysroot",
+        sdk,
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-dynamiclib",
+        str(source),
+        "-o",
+        str(library),
+    ]
 
 
 def run(simulator, binary, output):
     require(simulator == os.environ["WORKEEPER_DATABASE_TEST_SIMULATOR"], "caller does not own the simulator")
-    output.mkdir(parents=True, exist_ok=False)
+    require(binary.is_file() and binary.stat().st_size > 0, f"missing or empty simulator test binary: {binary}")
+    output.mkdir(parents=True, exist_ok=True)
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
     version = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip()
     xcode = subprocess.check_output(["xcodebuild", "-version"], text=True).strip()
@@ -132,15 +174,33 @@ def run(simulator, binary, output):
     build = compiler_command(version, sdk, SOURCE, library)
     subprocess.run(build, check=True)
     nonce = str(uuid.uuid4())
-    environment = dict(os.environ, SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=str(library.resolve()),
-                       SIMCTL_CHILD_WORKEEPER_EPOCH_SYNC_NONCE=nonce,
-                       SIMCTL_CHILD_WORKEEPER_DATABASE_TEST_SIMULATOR=simulator)
-    command = ["xcrun", "simctl", "spawn", simulator, str(binary.resolve()),
-               f"--ktest_filter={IDENTITY}", "--ktest_logger=GTEST"]
-    receipt = {"command": command, "build_command": build, "nonce": nonce, "simulator": simulator,
-               "xcode": xcode, "sdk": version, "started_ns": time.time_ns(),
-               "binary_sha256": digest(binary), "observer_source_sha256": digest(SOURCE),
-               "observer_sha256": digest(library)}
+    environment = dict(
+        os.environ,
+        SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=str(library.resolve()),
+        SIMCTL_CHILD_WORKEEPER_EPOCH_SYNC_NONCE=nonce,
+        SIMCTL_CHILD_WORKEEPER_DATABASE_TEST_SIMULATOR=simulator,
+    )
+    command = [
+        "xcrun",
+        "simctl",
+        "spawn",
+        simulator,
+        str(binary.resolve()),
+        f"--ktest_filter={IDENTITY}",
+        "--ktest_logger=GTEST",
+    ]
+    receipt = {
+        "command": command,
+        "build_command": build,
+        "nonce": nonce,
+        "simulator": simulator,
+        "xcode": xcode,
+        "sdk": version,
+        "started_ns": time.time_ns(),
+        "binary_sha256": digest(binary),
+        "observer_source_sha256": digest(SOURCE),
+        "observer_sha256": digest(library),
+    }
     try:
         with (output / "native.log").open("w") as log:
             result = subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, timeout=120)
@@ -150,20 +210,24 @@ def run(simulator, binary, output):
     finally:
         receipt.update(ended_ns=time.time_ns(), log_sha256=digest(output / "native.log"))
         (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
-        operations = [line[len(PREFIX):] for line in (output / "native.log").read_text().splitlines()
-                      if line.startswith(PREFIX)]
+        operations = [line[len(PREFIX):] for line in (output / "native.log").read_text().splitlines() if line.startswith(PREFIX)]
         (output / "operations.jsonl").write_text("\n".join(operations) + "\n")
-    print(validate_receipt(output, binary, toolchain={
-        "xcode": xcode, "iphonesimulator_sdk": version, "iphonesimulator_sdk_path": sdk,
-    }))
+    print(
+        validate_receipt(
+            output,
+            binary,
+            toolchain={"xcode": xcode, "iphonesimulator_sdk": version, "iphonesimulator_sdk_path": sdk},
+        )
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--simulator", required=True)
+    parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
-    apple = next(row for row in load_model() if row["module"] == ":app:ios")
-    run(args.simulator, Path(apple["simulatorBinary"]), Path(apple["buildDirectory"]) / "install-epoch-sync")
+    run(args.simulator, args.binary, args.output)
 
 
 if __name__ == "__main__":

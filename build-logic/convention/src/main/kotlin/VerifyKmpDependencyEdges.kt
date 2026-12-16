@@ -1,3 +1,4 @@
+import io.github.stslex.workeeper.CiVerificationTask
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ExternalModuleDependency
@@ -58,7 +59,7 @@ private fun Map<*, *>.configurations(name: String): Map<String, List<String>> =
     }
 
 @DisableCachingByDefault(because = "Verifies declared dependencies without resolving their artifacts")
-abstract class VerifyKmpDependencyEdges : DefaultTask() {
+abstract class VerifyKmpDependencyEdges : DefaultTask(), CiVerificationTask {
 
     @get:Input
     abstract val requiredEdges: MapProperty<String, List<String>>
