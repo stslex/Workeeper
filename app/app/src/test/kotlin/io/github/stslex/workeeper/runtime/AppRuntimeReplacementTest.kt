@@ -541,7 +541,14 @@ internal class AppRuntimeReplacementTest {
         assertInstanceOf(ReplacementOutcome.Fatal::class.java, outcome)
         assertEquals(RuntimePhase.Fatal, runtime.phases.value)
         assertEquals(listOf("beforeMutation", "fatal"), effects.calls)
+
+        val retry = RecordingEffects(newOwner())
+        val refused = runtime.replace(restoreOperation(sourceFile("retry.db"), retry.attemptId), retry)
+        assertInstanceOf(ReplacementOutcome.Fatal::class.java, refused)
+        assertTrue(retry.calls.isEmpty())
         assertEquals(1, processRestarts, "cold recovery must inspect any persisted Prepared state")
+        assertEquals(IMMUTABLE_UNDO_CONTENT, undoFiles[UndoRef(effects.attemptId)]?.readText())
+        assertEquals("snapshot-bytes", restoreSources[RestoreSourceRef(effects.attemptId)]?.readText())
         assertTrue(protocolLog.isEmpty())
     }
 
@@ -1786,6 +1793,7 @@ internal class AppRuntimeReplacementTest {
 
             assertInstanceOf(ReplacementOutcome.Completed::class.java, outcome)
             assertEquals(listOf(appliedRef), appliedUndoRefs)
+            coVerify(exactly = 0) { provider.createUndo(any()) }
             assertTrue(sourceA.exists(), "durable finalization owns deletion of applied A")
             assertEquals("P", previous.readText(), "unrelated active P survives")
             coVerify(exactly = 0) { provider.deleteUndo(DEFAULT_UNDO_REF) }

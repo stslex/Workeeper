@@ -293,6 +293,9 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew assembleDebug -PciVerification=true --build-cache --full-stacktrace
 
+      - name: Verify phone and watch application IDs and optional phone camera
+        run: python3 .github/scripts/assert_android_apks.py
+
       # GUARD: free compiler daemon heap before instrumented APK assembly.
       - name: Stop Gradle and Kotlin daemons before instrumented assembly
         run: |

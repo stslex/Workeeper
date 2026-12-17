@@ -41,7 +41,7 @@ These checks remain distinct from the baseline. They are not claims of confirmed
 | Area | Follow-up and decision needed |
 | --- | --- |
 | History | Reproduce the retained skipped set through a complete workout, then decide whether historical records and the finish summary should share skip eligibility. |
-| Plan persistence | Exercise a shorter successful workout and verify the exact next plan on reopen. Test editing a detached exercise in a template workout where the template update may match no row. |
+| Plan persistence | The [finish test](../openspec/verification/workouts.md#workout-completion) checks the single replacement set submitted to storage. Verify the exact plan after reopening the workout. Test editing a detached exercise in a template workout where the template update may match no row. |
 | Android media | Replace a saved attachment, then reject the database save for a duplicate name. Compare the old bytes as well as the database reference. The staged removal test does not cover replacement. |
 | iOS | Qualify camera, library and a complete workout on physical hardware. Keep signing, TestFlight and App Store acceptance separate. |
 | Wear | Qualify the paired physical devices, notification availability and timeouts. Wire tests and UI fixtures cannot establish real link performance. |

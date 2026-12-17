@@ -30,6 +30,7 @@
       "every reader of a destination observes the same sequence"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.StoreEventPressureTest": [
+      "newCollectorReceivesOnlyEventsSentAfterSubscription",
       "everyEventSubmittedUnderBufferPressureIsObservedExactlyOnce"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.StoreProcessorSceneIosTest": [
@@ -617,6 +618,8 @@
   },
   "feature:single-training": {
     "io.github.stslex.workeeper.feature.single_training.mvi.handler.ClickHandlerTest": [
+      "replacement waits for the active session deletion before starting the requested training",
+      "training description keeps the first 2000 characters at and beyond the limit",
       "OnSaveClick with blank name flips nameError \u2014 reachable",
       "OnSaveClick with empty exercises emits ShowSaveError \u2014 reachable",
       "OnSaveClick with a name and exercises raises neither error",
@@ -860,6 +863,7 @@
   },
   "feature:live-workout": {
     "io.github.stslex.workeeper.feature.live_workout.domain.LiveWorkoutInteractorImplTest": [
+      "finishSession replaces a three set template with the single performed set",
       "startSession reuses an in-progress session for the same training",
       "startSession seeds performed exercises ordered by position",
       "finishSession sends PlanUpdate per non-skipped exercise and finishes atomically",
@@ -1245,7 +1249,11 @@
       "retireWaitsForTheLastGrantAndReopenIsAbaSafe",
       "racingAdmissionCannotOutliveSuccessfulRetirement"
     ],
+    "io.github.stslex.workeeper.IosTelemetryTest": [
+      "loggingWithoutASinkLeavesPayloadsUnread"
+    ],
     "io.github.stslex.workeeper.AppRootIosTest": [
+      "rootBackFallsThroughToThePlatformAndLeavesHomeMounted",
       "transitioningAndDeniedSkipGraphResolution",
       "admittedRootResolvesOnceAndReleasesItsToken",
       "abortedGenerationRestoresStackAndSuccessorStartsFresh",

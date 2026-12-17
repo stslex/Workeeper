@@ -40,6 +40,7 @@ import io.github.stslex.workeeper.feature.single_training.resources.feature_trai
 import io.github.stslex.workeeper.feature.single_training.resources.feature_training_detail_permanent_delete_title
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -367,6 +368,44 @@ internal class ClickHandlerTest {
                 stateFlow.value.dialogState,
             )
         }
+    }
+
+    @Test
+    fun `replacement waits for the active session deletion before starting the requested training`() = runTest {
+        stateFlow.value = initialState.copy(
+            uuid = "requested-training",
+            dialogState = DialogState.ActiveSessionConflict("active-session", "Push Day", "1 of 3"),
+        )
+        store.launches = Launches.RunThenSuccess(this)
+        val deleted = CompletableDeferred<Unit>()
+        interactor.onDelete = { uuid ->
+            assertEquals("active-session", uuid)
+            deleted.await()
+        }
+
+        handler.invoke(Action.Click.OnConflictDeleteAndStart)
+        advanceUntilIdle()
+        assertEquals(listOf("deleteSession"), interactor.calls)
+        assertTrue(store.consumed.isEmpty())
+
+        deleted.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(
+            Action.Navigation.OpenLiveWorkout(sessionUuid = "", trainingUuid = "requested-training"),
+            store.consumed.single(),
+        )
+        assertEquals(DialogState.Hidden, stateFlow.value.dialogState)
+    }
+
+    @Test
+    fun `training description keeps the first 2000 characters at and beyond the limit`() {
+        val input = InputHandler(interactor, store)
+        val prefix = "A" + "b".repeat(1999)
+        input.invoke(Action.Input.OnDescriptionChange(prefix))
+        assertEquals(prefix, stateFlow.value.description)
+        val replacement = "C" + "d".repeat(1999)
+        input.invoke(Action.Input.OnDescriptionChange(replacement + "!"))
+        assertEquals(replacement, stateFlow.value.description)
     }
 
     @Test
@@ -1235,8 +1274,7 @@ internal class ClickHandlerTest {
             consumed.add(action)
         }
 
-        override suspend fun consumeOnMain(action: Action): Nothing =
-            error("consumeOnMain must not be reached by these identities")
+        override suspend fun consumeOnMain(action: Action) = consume(action)
 
         override fun updateState(update: (State) -> State) {
             flow.value = update(flow.value)
@@ -1297,6 +1335,7 @@ internal class ClickHandlerTest {
 
         var archiveResult: ArchiveResult? = null
         val resolvedExercises = mutableMapOf<List<String>, List<PickerExercise>>()
+        var onDelete: suspend (String) -> Unit = { error("Unexpected session deletion") }
         val conflicts = mutableMapOf<String, StartSessionConflict>()
         val createdTags = mutableMapOf<String, TagDomain>()
         val calls = mutableListOf<String>()
@@ -1352,6 +1391,7 @@ internal class ClickHandlerTest {
 
         override suspend fun deleteSession(sessionUuid: String) {
             called("deleteSession", Unit)
+            onDelete(sessionUuid)
         }
 
         override suspend fun getLabels(exerciseUuid: String): List<String> = called("getLabels", emptyList())

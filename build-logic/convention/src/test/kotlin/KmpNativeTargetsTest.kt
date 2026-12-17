@@ -86,6 +86,27 @@ class KmpNativeTargetsTest {
     }
 
     @Test
+    fun composeWithoutPaparazziNeedsOnlyTheStandardAliases() {
+        val result = runner(
+            plugins = """
+                alias(libs.plugins.composeCompiler) apply false
+                id("workeeper.kmp.composeLibrary")
+            """.trimIndent(),
+            configuration = """
+                afterEvaluate {
+                    check(plugins.hasPlugin("org.jetbrains.compose"))
+                    check(!plugins.hasPlugin("app.cash.paparazzi"))
+                    check("verifyPaparazziDebug" !in tasks.names)
+                    check("recordPaparazziDebug" !in tasks.names)
+                }
+            """.trimIndent(),
+            task = "verifyKmpSourceOwnership",
+            sources = listOf("src/commonMain/kotlin/Sample.kt"),
+        ).build()
+        assertExecuted(result, TaskOutcome.SUCCESS, "verifyKmpSourceOwnership")
+    }
+
+    @Test
     fun existingAliasWithoutItsTestDependencyFails() {
         val result = runner(
             configuration = """tasks.named("testDebugUnitTest") { setDependsOn(emptyList<Any>()) }""",
@@ -334,6 +355,7 @@ class KmpNativeTargetsTest {
         configuration: String,
         task: String = "verifyKmpNativeTargets",
         sources: List<String> = emptyList(),
+        plugins: String = """id("workeeper.kmp.library")""",
     ): GradleRunner {
         val gradleDir = setupFixture()
         gradleDir.resolve("kmp-migration-source-sets.json").writeText("""{"": ["commonMain"]}""")
@@ -356,7 +378,7 @@ class KmpNativeTargetsTest {
         fixture.resolve("build.gradle.kts").writeText(
             """
             plugins {
-                id("workeeper.kmp.library")
+                $plugins
             }
 
             $configuration

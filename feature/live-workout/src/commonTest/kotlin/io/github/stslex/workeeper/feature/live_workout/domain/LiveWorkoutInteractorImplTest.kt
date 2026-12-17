@@ -181,6 +181,9 @@ internal class LiveWorkoutInteractorImplTest {
                     ),
                 )
             }
+            setRepository.getByPerformedExercise.on("pe-2") {
+                listOf(SetsDataModel("skipped-set", 8, 70.0, SetsDataType.WORK, 0))
+            }
             trainingExerciseRepository.getPlan.on(trainingUuid, "ex-1") {
                 listOf(
                     PlanSetDataModel(weight = 90.0, reps = 5, type = SetTypeDataModel.WORK),
@@ -200,7 +203,7 @@ internal class LiveWorkoutInteractorImplTest {
             val update = sessionRepository.finished.last().planUpdates.single()
             assertEquals("ex-1", update.exerciseUuid)
             assertEquals(false, update.isAdhoc)
-            // PlanUpdateRule promotes the larger performed list to the new plan.
+            assertEquals(0, setRepository.count("getByPerformedExercise", "pe-2"))
             assertEquals(
                 listOf(
                     PlanSetDataModel(weight = 100.0, reps = 5, type = SetTypeDataModel.WORK),
@@ -214,6 +217,32 @@ internal class LiveWorkoutInteractorImplTest {
             assertEquals(2, result?.totalCount)
             assertEquals(1, result?.skippedCount)
         }
+
+    @Test
+    fun `finishSession replaces a three set template with the single performed set`() = runTest {
+        val session = "session"
+        val training = "training"
+        seedNonAdhocLoad(session, training, "ex-1")
+        val previous = List(3) { PlanSetDataModel(weight = 90.0, reps = 5, type = SetTypeDataModel.WORK) }
+        trainingExerciseRepository.getPlans.on(training, listOf("ex-1")) { mapOf("ex-1" to previous) }
+        trainingExerciseRepository.getPlan.on(training, "ex-1") { previous }
+        setRepository.getByPerformedExercise.on("pe-1") {
+            listOf(SetsDataModel("performed", 7, 100.0, SetsDataType.WORK, 0))
+        }
+        sessionRepository.finishSessionAtomic.on(session, ANY, ANY, ANY, ANY) { true }
+
+        val result = interactor.finishSession(session)
+
+        assertEquals(1, result?.setsLogged)
+        val update = sessionRepository.finished.single().planUpdates.single()
+        assertEquals(training, update.trainingUuid)
+        assertEquals("ex-1", update.exerciseUuid)
+        assertEquals(false, update.isAdhoc)
+        assertEquals(
+            listOf(PlanSetDataModel(weight = 100.0, reps = 7, type = SetTypeDataModel.WORK)),
+            update.newPlan,
+        )
+    }
 
     @Test
     fun `finishSession marks PlanUpdate as adhoc when training is adhoc`() = runTest {

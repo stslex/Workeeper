@@ -74,6 +74,21 @@ internal class DriveBackupStorageTest {
     }
 
     @Test
+    fun `listBackups omits missing and malformed manifests while retaining valid backups`() = runTest {
+        val malformed = driveFileWithManifest("missing-version", manifestAt(500L))
+        coEvery { driveApi.listFiles(any(), any()) } returns listOf(
+            driveFileWithManifest("first", manifestAt(100L)),
+            driveFileDto("no-properties"),
+            malformed.copy(appProperties = checkNotNull(malformed.appProperties) - KEY_APP_VERSION),
+            driveFileWithManifest("latest", manifestAt(200L)),
+        )
+
+        val result = storage.listBackups() as BackupResult.Success
+
+        assertEquals(listOf("latest", "first"), result.data.map { it.remoteId })
+    }
+
+    @Test
     fun `listBackups maps appProperties manifest into BackupRef manifest`() = runTest {
         val manifest = manifestAt(42L).copy(deviceModel = "Pixel 9")
         coEvery { driveApi.listFiles(any(), any()) } returns listOf(driveFileWithManifest("x", manifest))

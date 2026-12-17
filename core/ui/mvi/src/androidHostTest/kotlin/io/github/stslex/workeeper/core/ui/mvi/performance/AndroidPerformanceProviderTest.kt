@@ -157,6 +157,23 @@ internal class AndroidPerformanceProviderTest {
     }
 
     @Test
+    fun supersedingNavigationAbortsOnlyThePendingTrace() {
+        val traces = RecordingTraceFactory()
+        withFakeTraces(traces) {
+            PerformanceMetricsRecorder.process(RecordAction.Navigation.NavTo(Screen.BottomBar.Home::class))
+            PerformanceMetricsRecorder.process(RecordAction.Navigation.NavTo(Screen.Settings::class))
+
+            assertEquals(listOf("TTID_Home", "TTID_Settings"), traces.created)
+            assertEquals(listOf("TTID_Home"), traces.stopped)
+            assertEquals("true", traces.attributesOf("TTID_Home")["aborted"])
+
+            PerformanceMetricsRecorder.process(RecordAction.OnScreenPlaced(Screen.Settings::class))
+            assertEquals(listOf("TTID_Home", "TTID_Settings"), traces.stopped)
+            assertTrue("aborted" !in traces.attributesOf("TTID_Settings"))
+        }
+    }
+
+    @Test
     fun replaceToCarriesTheReplaceNavType() {
         val traces = RecordingTraceFactory()
         withFakeTraces(traces) {

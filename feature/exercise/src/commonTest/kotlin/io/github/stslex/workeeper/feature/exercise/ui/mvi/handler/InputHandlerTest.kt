@@ -38,9 +38,12 @@ internal class InputHandlerTest {
 
     @Test
     fun `OnDescriptionChange truncates to 2000 chars`() {
-        val long = "a".repeat(3000)
-        handler.invoke(Action.Input.OnDescriptionChange(long))
-        assertEquals(2000, stateFlow.value.description.length)
+        val prefix = "A" + "b".repeat(1999)
+        handler.invoke(Action.Input.OnDescriptionChange(prefix))
+        assertEquals(prefix, stateFlow.value.description)
+        val replacement = "C" + "d".repeat(1999)
+        handler.invoke(Action.Input.OnDescriptionChange(replacement + "!"))
+        assertEquals(replacement, stateFlow.value.description)
     }
 
     @Test

@@ -4,6 +4,7 @@ package io.github.stslex.workeeper.core.data.exercise.exercise
 import androidx.paging.testing.asSnapshot
 import io.github.stslex.workeeper.core.core.images.ImageStorage
 import io.github.stslex.workeeper.core.core.logger.FirebaseCrashlyticsHolder
+import io.github.stslex.workeeper.core.data.database.converters.PlanSetsConverter
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseDao
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseEntity
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseTypeEntity
@@ -18,12 +19,12 @@ import io.github.stslex.workeeper.core.data.database.tag.TagEntity
 import io.github.stslex.workeeper.core.data.database.tag.TrainingTagEntity
 import io.github.stslex.workeeper.core.data.database.testfixtures.RepositoryTestEnv
 import io.github.stslex.workeeper.core.data.database.training.TrainingEntity
+import io.github.stslex.workeeper.core.data.database.training.TrainingExerciseDao
 import io.github.stslex.workeeper.core.data.database.training.TrainingExerciseEntity
 import io.github.stslex.workeeper.core.data.exercise.exercise.ExerciseRepository.BulkArchiveOutcome.BlockedExercise
 import io.github.stslex.workeeper.core.data.exercise.exercise.ExerciseRepository.SaveResult
 import io.github.stslex.workeeper.core.data.exercise.exercise.model.ExerciseChangeDataModel
 import io.github.stslex.workeeper.core.data.exercise.exercise.model.ExerciseTypeDataModel
-import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -32,6 +33,8 @@ import io.mockk.spyk
 import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -438,15 +441,51 @@ internal class ExerciseRepositoryImplDbTest {
             assertTrue(planJson!!.contains("\"weight\":null"))
         }
 
+    @Test
+    fun `saving a weightless draft without sets clears weights in a linked template`() = runTest {
+        val exercise = Uuid.random()
+        val training = Uuid.random()
+        seedWeightedExerciseWithPlans(exercise, training)
+        env.exerciseDao.updateLastAdhocSets(exercise, null)
+
+        val result = repository.saveItem(
+            exerciseChange(uuid = exercise, name = "Pull Up", lastAdhoc = null)
+                .copy(type = ExerciseTypeDataModel.WEIGHTLESS),
+        )
+
+        assertEquals(SaveResult.Success, result)
+        assertEquals(ExerciseTypeEntity.WEIGHTLESS, env.exerciseDao.getById(exercise)?.type)
+        assertEquals(
+            listOf(PlanSetDataModel(weight = null, reps = 8, type = SetTypeDataModel.WORK)),
+            PlanSetsConverter.fromJson(env.trainingExerciseDao.getPlanSets(training, exercise)),
+        )
+    }
+
     /** A cascade failure must take the type change with it; needs a real transaction. */
     @Test
     fun `saveItem as WEIGHTLESS leaves nothing behind when the cascade throws`() = runTest {
         val exerciseUuid = Uuid.random()
         val trainingUuid = Uuid.random()
         seedWeightedExerciseWithPlans(exerciseUuid, trainingUuid)
-        val throwingDao = spyk(env.trainingExerciseDao)
-        coEvery { throwingDao.updatePlanSets(any(), any(), any()) } throws
-            IllegalStateException("simulated plan-write failure")
+        val secondTraining = Uuid.random()
+        val training = checkNotNull(env.trainingDao.getById(trainingUuid))
+        env.trainingDao.insert(training.copy(uuid = secondTraining, name = "Second"))
+        val plans = env.trainingExerciseDao
+        val first = plans.getByTraining(trainingUuid).single()
+        val second = first.copy(trainingUuid = secondTraining)
+        plans.insert(second)
+        val throwingDao = object : TrainingExerciseDao by plans {
+            private val lock = Mutex()
+            var written: Uuid? = null
+
+            override suspend fun updatePlanSets(trainingUuid: Uuid, exerciseUuid: Uuid, planSets: String?) {
+                lock.withLock {
+                    if (written != null) error("second plan failed")
+                    plans.updatePlanSets(trainingUuid, exerciseUuid, planSets)
+                    written = trainingUuid
+                }
+            }
+        }
         val throwingRepository = ExerciseRepositoryImpl(
             dao = env.exerciseDao,
             tagDao = env.tagDao,
@@ -459,7 +498,7 @@ internal class ExerciseRepositoryImplDbTest {
             bgDispatcher = UnconfinedTestDispatcher(),
         )
 
-        assertThrows(IllegalStateException::class.java) {
+        val failure = assertThrows(IllegalStateException::class.java) {
             runBlocking {
                 throwingRepository.saveItem(
                     exerciseChange(uuid = exerciseUuid, name = "Renamed", lastAdhoc = WEIGHTED_PLAN)
@@ -468,6 +507,10 @@ internal class ExerciseRepositoryImplDbTest {
             }
         }
 
+        assertEquals("second plan failed", failure.message)
+        assertNotNull(throwingDao.written)
+        assertEquals(listOf(first), plans.getByTraining(trainingUuid))
+        assertEquals(listOf(second), plans.getByTraining(secondTraining))
         val row = env.exerciseDao.getById(exerciseUuid)
         assertNotNull(row)
         assertEquals(ExerciseTypeEntity.WEIGHTED, row?.type)

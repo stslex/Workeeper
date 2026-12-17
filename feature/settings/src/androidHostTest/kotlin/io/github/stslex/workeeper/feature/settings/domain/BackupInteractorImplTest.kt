@@ -310,6 +310,28 @@ internal class BackupInteractorImplTest {
     }
 
     @Test
+    fun `restore confirmation rechecks a newer backup instead of downloading the preview`() =
+        runTest(testDispatcher) {
+            val previous = makeRef(remoteId = "preview", createdAt = 100L, schema = 5)
+            val newest = makeRef(remoteId = "new", createdAt = 200L, schema = 9)
+            var listing = listOf(previous)
+            coEvery { backupStorage.listBackups() } coAnswers { BackupResult.Success(listing) }
+            coEvery { snapshotProvider.currentSchemaVersion() } returns 5
+
+            val preview = interactor.listLatestBackup() as BackupResult.Success
+            assertEquals(100L, preview.data?.createdAtEpochMs)
+            listing = listOf(newest, previous)
+            val result = interactor.restoreLatest() as BackupResult.Failure
+
+            val error = result.error as BackupError.BackupTooNew
+            assertEquals(9, error.backupSchemaVersion)
+            assertEquals(5, error.appSchemaVersion)
+            coVerify(exactly = 2) { backupStorage.listBackups() }
+            coVerify(exactly = 0) { backupStorage.downloadBackup(any(), any()) }
+            coVerify(exactly = 0) { databaseReplacement.restoreFromSnapshot(any(), any()) }
+        }
+
+    @Test
     fun `restoreLatest with no backups returns CorruptedBackup and skips download`() =
         runTest(testDispatcher) {
             coEvery { backupStorage.listBackups() } returns BackupResult.Success(emptyList())

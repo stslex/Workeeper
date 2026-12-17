@@ -33,7 +33,7 @@
 | Scenario | Coverage | Check or procedure | Evidence and limits |
 | --- | --- | --- | --- |
 | Switch dialogs | Partial | [ClickHandlerTest.kt](../../feature/exercise/src/commonTest/kotlin/io/github/stslex/workeeper/feature/exercise/ui/mvi/handler/ClickHandlerTest.kt) `OnPermanentDeleteMenuClick swaps the sheet for the confirm dialog` | The final state has a hidden sheet and a visible confirmation, but intermediate emissions are not inspected. |
-| New collector | Gap | — | Emit a Store event before subscription and assert that a new collector observes only the subsequent event. |
+| New collector | Automated | [StoreEventPressureTest.kt](../../core/ui/mvi/src/commonTest/kotlin/io/github/stslex/workeeper/core/ui/mvi/StoreEventPressureTest.kt) `newCollectorReceivesOnlyEventsSentAfterSubscription` | Emits before and after subscription and asserts the exact sequence delivered to the collector. |
 | Full buffer | Automated | [StoreEventPressureTest.kt](../../core/ui/mvi/src/commonTest/kotlin/io/github/stslex/workeeper/core/ui/mvi/StoreEventPressureTest.kt) `everyEventSubmittedUnderBufferPressureIsObservedExactlyOnce` | After a stalled collector resumes it must observe every submitted event once. |
 
 ## [dependency-injection](../specs/dependency-injection/spec.md)
@@ -54,7 +54,7 @@
 | Platform seam | Partial | [NoActualForExpectSuppressionRuleTest.kt](../../lint-rules/src/test/kotlin/io/github/stslex/workeeper/lint_rules/NoActualForExpectSuppressionRuleTest.kt) `flags @Suppress NO_ACTUAL_FOR_EXPECT on a declaration` | The rule prevents suppressing a missing actual but does not compile a negative fixture for each platform. |
 | Default method | Automated | [ScreenSerializationTest.kt](../../core/ui/navigation/src/androidHostTest/kotlin/io/github/stslex/workeeper/core/ui/navigation/ScreenSerializationTest.kt) `every concrete Screen leaf round-trips through the production registry` | Reflection requires Java default methods and rejects generated DefaultImpls classes. |
 | Detached alias | Automated | [KmpNativeTargetsTest.kt](../../build-logic/convention/src/test/kotlin/KmpNativeTargetsTest.kt) `existingAliasWithoutItsTestDependencyFails` | Removing the host dependency fails verification with the expected alias diagnostic. |
-| Screenshot alias | Gap | — | Apply the Compose convention without Paparazzi and check that all baseline tasks pass without screenshot aliases. |
+| Screenshot alias | Automated | [KmpNativeTargetsTest.kt](../../build-logic/convention/src/test/kotlin/KmpNativeTargetsTest.kt) `composeWithoutPaparazziNeedsOnlyTheStandardAliases` | The Compose fixture verifies normal task dependencies without Paparazzi or either screenshot alias. |
 | Unexpected target | Automated | [KmpNativeTargetsTest.kt](../../build-logic/convention/src/test/kotlin/KmpNativeTargetsTest.kt) `extraConfiguredTargetFailsThePolicyCheck` | The convention fixture adds an unapproved target. |
 
 ## [kmp-ownership](../specs/kmp-ownership/spec.md)
@@ -80,7 +80,7 @@
 
 | Scenario | Coverage | Check or procedure | Evidence and limits |
 | --- | --- | --- | --- |
-| Matched pair | Gap | — | Compare application IDs from built development phone and watch manifests against the expected development package. |
+| Matched pair | Automated | [assert_android_apks.py](../../.github/scripts/assert_android_apks.py) `def main():` | Checks both development debug APKs for the expected development package and distinct phone and watch roles. |
 | Store release | Automated | [assert_play_bundle.py](../../.github/scripts/assert_play_bundle.py) `def check_manifest(` | The bundle verifier checks the production package and distinct phone and watch manifest properties. |
 | Boundary | Automated | [ConfigureWearApplication.kt](../../build-logic/convention/src/main/kotlin/io/github/stslex/workeeper/ConfigureWearApplication.kt) `private fun wearVersionCode(` | The configuration guard requires the phone code to be strictly below the reserved Wear offset. |
 | Shipping measurement | Partial | [AGENTS.md](../../AGENTS.md) `:app:dev:installRelease` | The manual comparison specifies a release build but no check rejects a debug-only timing claim. |
@@ -91,10 +91,10 @@
 
 | Scenario | Coverage | Check or procedure | Evidence and limits |
 | --- | --- | --- | --- |
-| Rename only | Gap | — | Stage an isolated Kotlin rename and record that the hook invokes Detekt once and skips Lint. |
-| Documentation only | Gap | — | Stage only documentation and verify the hook exits successfully without invoking Gradle. |
+| Rename only | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_rename_only_runs_detekt_once` | An isolated staged Kotlin rename invokes the real hook and records only one Gradle call for Detekt. |
+| Documentation only | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_documentation_only_skips_gradle_even_with_unstaged_kotlin` | The hook succeeds without Gradle when only Markdown is staged and Kotlin edits are unstaged. |
 | Correction | Partial | [AGENTS.md](../../AGENTS.md) `./gradlew detekt --auto-correct --no-configuration-cache` | The documented invocation sets both flags but no fixture verifies that an eligible violation is rewritten. |
-| CI | Gap | — | Check the unified static job for both analyzers independently of staged file selection. |
+| CI | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_pr_static_job_runs_both_analyzers_unconditionally` | Checks that the unified PR workflow requires separate unconditional Detekt and Android Lint steps. |
 | Constructor exception | Automated | [MviHandlerConstructorRuleNavigationTest.kt](../../lint-rules/src/test/kotlin/io/github/stslex/workeeper/lint_rules/MviHandlerConstructorRuleNavigationTest.kt) `Variant NavigationHandler name does NOT inherit the exemption` | A SettingsNavigationHandler without injection must yield a finding. |
 | Wrong layer | Automated | [WearDataLayerApiRuleTest.kt](../../lint-rules/src/test/kotlin/io/github/stslex/workeeper/lint_rules/WearDataLayerApiRuleTest.kt) `flags the fully qualified call that ForbiddenImport cannot see` | A fully qualified Data Layer call from a tile produces one finding. |
 | Wrapped collection | Automated | [PagingCollectionRuleTest.kt](../../lint-rules/src/test/kotlin/io/github/stslex/workeeper/lint_rules/PagingCollectionRuleTest.kt) `flagsTheWrappedShapeToo` | The rule still flags direct paging collection when remember wraps its input. |
@@ -128,7 +128,7 @@
 | --- | --- | --- | --- |
 | Missing producer | Automated | [android_build_unified.yml](../../.github/workflows/android_build_unified.yml) `jq -e '(keys ==` | The aggregate asserts the exact Linux producer keys and a successful result for every producer. |
 | Swapped artifacts | Automated | [android_build_unified.yml](../../.github/workflows/android_build_unified.yml) `grep -q '^G5 FAIL' swap-control.txt` | The negative control requires the Wear bundle checked as a phone to fail with the watch feature error. |
-| PR | Gap | — | Evaluate every native cache publication condition under a pull request cache miss and assert no write is scheduled. |
+| PR | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_native_miss_builds_on_pr_without_publishing` | Evaluates the cache decisions for PR misses, verifies the build paths and checks push controls for authorized writers. |
 | Direct dev PR | Automated | [test_ios_workflow.py](../../.github/scripts/test_ios_workflow.py) `test_runtime_steps_and_upload_are_full_only` | The compile-only selection includes compilation and build-for-testing while excluding simulator execution. |
 | Ambiguous call | Automated | [test_ios_workflow.py](../../.github/scripts/test_ios_workflow.py) `test_only_direct_dev_pr_selects_compile_only` | Overrides, different base branches and reusable callers must select full mode. |
 | Stacked PR | Partial | [shell_gate.py](../../documentation/mockups/shell_gate.py) `def check_1_root_identical(` | The check rejects undeclared token changes but does not prove that the caller supplied the stacked merge base. |
@@ -150,7 +150,7 @@
 | Dry run | Partial | [release-flow.md](../../documentation/release-flow.md) `the cut runs steps 1–6 on a throwaway branch` | The documented trial exercises a temporary branch but has no automated assertion that no release PR was created. |
 | Normal cut | Partial | [release_bump_guard.py](../../.github/scripts/release_bump_guard.py) `def self_test()` | The fixtures verify the signed bump and parent, but do not assert the created branch or PR target. |
 | Direct feature branch | Automated | [pr_guard.yml](../../.github/workflows/pr_guard.yml) `if [[ ! "$HEAD_REF" =~ ^release/release-v` | The branch guard exits with failure for source names outside the release version pattern. |
-| Release integrated | Gap | — | Simulate a master push and assert that the sync job opens a development PR from the expected synchronization branch. |
+| Release integrated | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_master_push_proposes_sync_into_dev` | Checks the master push trigger, checkout, synchronization commands and PR action inputs without contacting GitHub. |
 
 ## [production-delivery](../specs/production-delivery/spec.md)
 
@@ -184,5 +184,5 @@
 | Review feedback | Partial | [AGENTS.md](../../AGENTS.md) `reproduce before acting` | Classification and reproduction are manual review steps without an automated check of thread disposition. |
 | Stack changes | Partial | [AGENTS.md](../../AGENTS.md) `rebase the stack and let each gate re-run` | The procedure requires re-verification but no checker invalidates prior evidence for a moved base. |
 | Stale graph | Partial | [graphify](../../.github/scripts/graphify) `usage_error()` | The wrapper rejects maintenance commands but cannot check that an agent inspected current source. |
-| Copilot setup | Gap | — | Compare the installed OpenSpec package pins in Copilot setup and contract validation and reject a version mismatch. |
+| Copilot setup | Automated | [test_contributor_workflow.py](../../.github/scripts/test_contributor_workflow.py) `test_copilot_installs_the_contract_workflows_pinned_openspec` | Compares the exact CLI package versions in the two unconditional installation steps. |
 | Automated checks | Partial | [AGENTS.md](../../AGENTS.md) `Wait for review` | Maintainer instructions require a separate review but there is no automated check of a missing approval here. |
