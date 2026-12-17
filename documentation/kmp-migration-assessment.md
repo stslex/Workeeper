@@ -1,5 +1,7 @@
 # Workeeper → Kotlin Multiplatform / Compose Multiplatform — Migration Assessment
 
+> **Reference and history.** Current requirements live in [kmp-targets](../openspec/specs/kmp-targets/spec.md), [ios-host](../openspec/specs/ios-host/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 **Migration feasibility study — read-only investigation.**
 
 Cost, effort, and risk assessment for taking Workeeper from Android-only to Android + iOS via Kotlin Multiplatform (KMP) / Compose Multiplatform (CMP). Prepared for a solo, part-time senior Android engineer with no stated iOS-native experience.

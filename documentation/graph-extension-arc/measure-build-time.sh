@@ -171,18 +171,13 @@ one_run() {
         return 1
     fi
 
-    python3 - "$dir" <<'PY'
-import glob, os, re, sys
-reports = sorted(glob.glob(os.path.join(sys.argv[1], 'build/reports/profile/profile-*.html')),
-                 key=os.path.getmtime)
-if not reports:
-    sys.exit(1)
-html = open(reports[-1]).read()
-m = re.search(r'>Task Execution</td>\s*<td[^>]*>([0-9.]+)s</td>', html)
-if not m:
-    sys.exit(1)
-print(m.group(1))
-PY
+    ruby - "$dir" <<'RUBY'
+report = Dir.glob(File.join(ARGV.first, "build/reports/profile/profile-*.html")).max_by { |f| File.mtime(f) }
+exit 1 unless report
+seconds = File.read(report)[%r{>Task Execution</td>\s*<td[^>]*>([0-9.]+)s</td>}, 1]
+exit 1 unless seconds
+puts seconds
+RUBY
 }
 
 # Collect n samples into a file. On the FIRST rejected sample, keep the build log — one_run overwrites
@@ -203,16 +198,20 @@ collect() {
 }
 
 stats() {
-    python3 - "$1" "$2" <<'PY'
-import statistics as st, sys
-label = sys.argv[1]
-vals = [float(x) for x in open(sys.argv[2]) if x.strip()]
-if not vals:
-    print(f"{label}: NO VALID SAMPLES"); raise SystemExit
-sd = st.stdev(vals) if len(vals) > 1 else 0.0
-print(f"{label}: n={len(vals)} median={st.median(vals):.3f} min={min(vals):.3f} "
-      f"max={max(vals):.3f} spread={max(vals)-min(vals):.3f} sd={sd:.3f}")
-PY
+    ruby - "$1" "$2" <<'RUBY'
+label, file = ARGV
+values = File.readlines(file).map(&:strip).reject(&:empty?).map { |v| Float(v) }.sort
+if values.empty?
+  puts "#{label}: NO VALID SAMPLES"
+  exit
+end
+n = values.size
+mean = values.sum / n
+sd = n > 1 ? Math.sqrt(values.sum { |v| (v - mean)**2 } / (n - 1)) : 0.0
+median = (values[(n - 1) / 2] + values[n / 2]) / 2
+printf "%s: n=%d median=%.3f min=%.3f max=%.3f spread=%.3f sd=%.3f\n",
+       label, n, median, values.first, values.last, values.last - values.first, sd
+RUBY
 }
 
 echo "=============================================================="
@@ -235,7 +234,7 @@ if [ -z "$COLD" ]; then
     echo "anything below — a series of small numbers would look like a clean flat result."
     exit 1
 fi
-if [ "$(python3 -c "print(1 if float('$COLD') < $CALIBRATION_MIN_S else 0)")" = "1" ]; then
+if awk -v cold="$COLD" -v floor="$CALIBRATION_MIN_S" 'BEGIN { exit !(cold < floor) }'; then
     echo
     echo "ABORT: cold run registered ${COLD}s, under the ${CALIBRATION_MIN_S}s floor."
     echo "A cold full compile cannot legitimately be this fast, so the harness is measuring"
@@ -256,17 +255,18 @@ echo "pilot: $PILOT_RUNS runs on the working tree"
 collect "$REPO" "$PILOT_RUNS" "$OUT/pilot.txt"
 stats "pilot" "$OUT/pilot.txt"
 
-N_DERIVED="$(python3 - "$OUT/pilot.txt" "$TARGET_SE" "$MIN_N" "$MAX_N" <<'PY'
-import math, statistics as st, sys
-vals = [float(x) for x in open(sys.argv[1]) if x.strip()]
-target_se, lo, hi = float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-if len(vals) < 2:
-    print(lo); raise SystemExit
-sd = st.stdev(vals)
-# SE of the median ~= 1.253 * sd / sqrt(n)  ->  n = (1.253 * sd / target_se)^2
-n = math.ceil((1.253 * sd / target_se) ** 2)
-print(max(lo, min(hi, n)))
-PY
+N_DERIVED="$(ruby - "$OUT/pilot.txt" "$TARGET_SE" "$MIN_N" "$MAX_N" <<'RUBY'
+file, target, low, high = ARGV
+values = File.readlines(file).map(&:strip).reject(&:empty?).map { |v| Float(v) }
+if values.size < 2
+  puts low
+  exit
+end
+mean = values.sum / values.size
+sd = Math.sqrt(values.sum { |v| (v - mean)**2 } / (values.size - 1))
+# SE of the median is approximately 1.253 * sd / sqrt(n).
+puts ((1.253 * sd / Float(target))**2).ceil.clamp(Integer(low), Integer(high))
+RUBY
 )"
 
 echo

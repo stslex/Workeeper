@@ -22,6 +22,7 @@ import io.github.stslex.workeeper.core.data.database.tag.TagEntity
 import io.github.stslex.workeeper.core.ui.test.annotations.Regression
 import io.github.stslex.workeeper.core.ui.test.fakes.FakeImageStorage
 import io.github.stslex.workeeper.di.buildAppGraph
+import io.github.stslex.workeeper.feature.app_dialogs.api.model.AppDialog
 import io.github.stslex.workeeper.runtime.AppRuntime
 import io.github.stslex.workeeper.runtime.ReplacementOperation
 import io.github.stslex.workeeper.runtime.ReplacementOutcome
@@ -29,6 +30,7 @@ import io.github.stslex.workeeper.runtime.ReplacementPolicy
 import io.github.stslex.workeeper.runtime.RuntimeGeneration
 import io.github.stslex.workeeper.runtime.launchStartupProcessor
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -134,6 +136,13 @@ internal class RuntimeGenerationSwapDeviceTest {
         val inodeBeforeRollback = liveDbInode()
 
         val appliedRef = requireNotNull(activeUndo).ref
+        val dialogs = genTwo.graph.appDialogRepository
+        val success = dialogs.currentDialog.first() as AppDialog.RestoreSuccess
+        assertEquals(RESTORE_OWNER, success.terminalOwner)
+        dialogs.dismiss(success)
+        val confirmation = AppDialog.UndoRestoreConfirmation(appliedRef, RESTORE_CONTEXT.startedAtEpochMs)
+        dialogs.publish(confirmation)
+        assertEquals(confirmation, dialogs.currentDialog.first())
         val rollbackEffects = PersistedProtocolEffects.forUserUndo(
             owner = ROLLBACK_OWNER,
             repository = genTwo.graph.restoreStateRepository,
@@ -166,6 +175,11 @@ internal class RuntimeGenerationSwapDeviceTest {
             namesAfterRollback.contains(POST_PRESERVE_SENTINEL),
         )
         val stateAfterRollback = protocolState(genThree)
+        val successorDialogs = genThree.graph.appDialogRepository
+        val notice = AppDialog.UndoRestoreSuccess(terminalOwner = ROLLBACK_OWNER)
+        assertEquals(notice, successorDialogs.currentDialog.first())
+        successorDialogs.dismiss(notice)
+        assertNull(successorDialogs.currentDialog.first())
         assertNull("user undo must resolve its attempt", stateAfterRollback.attempt)
         assertNull("user undo must clear only its matching active ref", stateAfterRollback.activeUndo)
         assertEquals(

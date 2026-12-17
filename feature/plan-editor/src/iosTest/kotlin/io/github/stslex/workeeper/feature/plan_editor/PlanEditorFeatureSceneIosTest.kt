@@ -181,6 +181,18 @@ class PlanEditorFeatureSceneIosTest {
             actions,
         )
 
+        state.value = loadedState
+        settleScene()
+        onNodeWithTag("PlanEditorTypeToggle", useUnmergedTree = true).assertExists()
+        state.value = loadedState.copy(
+            mode = State.Mode.PerformedExercise("performed", "native-exercise", "training"),
+        )
+        settleScene()
+        onNodeWithTag("PlanEditorTypeToggle", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("PlanEditorBodyRow_0", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("AppSetBarAdd", useUnmergedTree = true).performClick()
+        assertEquals<Action>(Action.EditorAction(PlanEditorBodyAction.OnAddSet), actions.last())
+
         state.value = loadedState.copy(exerciseName = "")
         settleScene()
         val defaultTitle = runBlocking {

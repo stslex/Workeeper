@@ -81,6 +81,7 @@ internal class IosGraphFixture {
 
     fun graph(
         lifetime: AppScopeLifetime = AppScopeLifetime(),
+        images: ImageStorage = UnusedImages,
         installEpochSource: InstallEpochSource = object : InstallEpochSource {
             override suspend fun installEpoch() = InstallEpoch(
                 RestoreOwnerId("00000000-0000-4000-8000-000000007020"),
@@ -91,7 +92,7 @@ internal class IosGraphFixture {
         return buildIosAppGraph(
             database = database,
             lifetime = lifetime,
-            imageStorage = UnusedImages,
+            imageStorage = images,
             cameraPermission = object : CameraPermission {
                 override fun isGranted() = false
             },
@@ -145,7 +146,7 @@ internal class GraphTestGenerations(owner: GraphTestOwner) : AppUiGenerationsHol
     }
 }
 
-private object UnusedImages : ImageStorage {
+internal object UnusedImages : ImageStorage {
     override suspend fun saveImage(sourceRef: ImageRef, exerciseUuid: String): Nothing = error("Unused image save")
     override suspend fun createTempCaptureRef(): Nothing = error("Unused camera capture")
     override suspend fun deleteImage(path: String): Nothing = error("Unused image deletion")

@@ -3,6 +3,7 @@ package io.github.stslex.workeeper.feature.exercise.ui.mvi.handler
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import io.github.stslex.workeeper.core.core.images.ImageRef
+import io.github.stslex.workeeper.core.core.images.model.ImageSaveError
 import io.github.stslex.workeeper.core.core.images.model.ImageSaveResult
 import io.github.stslex.workeeper.core.core.logger.Logger
 import io.github.stslex.workeeper.core.core.platform.CameraPermission
@@ -37,6 +38,7 @@ import io.github.stslex.workeeper.feature.exercise.resources.feature_exercise_tr
 import io.github.stslex.workeeper.feature.exercise.resources.feature_exercise_track_now_default_training_name
 import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.ExerciseClickCopy
 import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.ImageDisplay
+import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.ImageErrorType
 import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.ImageSourceUiModel
 import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.PendingImage
 import io.github.stslex.workeeper.feature.exercise.ui.mvi.store.BottomSheetState
@@ -178,9 +180,12 @@ internal class ClickHandlerTest {
 
     /** Meaningful only while Save is never disabled (§26): a save predicate would unreach this. */
     @Test
-    fun `OnSaveClick with blank name sets nameError without saving — reachable`() {
-        val (stateFlow, store, handler) = setup(State.create(uuid = null).copy(name = ""))
+    fun `OnSaveClick with blank name sets nameError without saving — reachable`() = runTest {
+        val (stateFlow, store, handler) = setup(State.create(uuid = null).copy(name = "  \t "))
+        store.launches = Launches.RunThenSuccess(this)
         handler.invoke(Action.Click.OnSaveClick)
+        advanceUntilIdle()
+        assertTrue(interactor.savedSnapshots.isEmpty())
         assertTrue(stateFlow.value.nameError)
         assertEquals(0, store.events.size)
     }
@@ -255,6 +260,7 @@ internal class ClickHandlerTest {
         store.launches = Launches.RunThenSuccess(this)
         handler.invoke(Action.Click.OnPermanentDeleteMenuClick)
         advanceUntilIdle()
+        assertEquals(stateFlow.value, store.changes.single())
         assertTrue(stateFlow.value.dialogState is DialogState.PermanentDeleteConfirm)
         assertEquals(BottomSheetState.Hidden, stateFlow.value.bottomSheetState)
     }
@@ -1044,6 +1050,33 @@ internal class ClickHandlerTest {
     }
 
     @Test
+    fun failedImageWriteKeepsTheDraftAndSkipsTheRowSave() = runTest {
+        val pending = PendingImage.NewFromUri(ImageRef("staged-photo"))
+        val old = "/files/original.jpg"
+        val (state, store, handler) = setup(
+            State.create(uuid = "00000000-0000-0000-0000-000000000001").copy(
+                mode = Mode.Edit(isCreate = false),
+                name = "Press",
+                imagePath = old,
+                pendingImage = pending,
+            ),
+        )
+        store.launches = Launches.RunThenSuccess(this)
+        interactor.imageResult = ImageSaveResult.Failure(ImageSaveError.OutOfSpace)
+        handler.invoke(Action.Click.OnSaveClick)
+        advanceUntilIdle()
+
+        assertEquals(listOf("saveImage"), interactor.calls)
+        assertTrue(interactor.savedSnapshots.isEmpty())
+        assertEquals(old, state.value.imagePath)
+        assertEquals(pending, state.value.pendingImage)
+        assertEquals(
+            Event.ShowImageError(ImageErrorType.SaveFailed),
+            store.events.filterIsInstance<Event.ShowImageError>().single(),
+        )
+    }
+
+    @Test
     fun rejectedImageReplacementDiscardsOnlyPrivateCandidate() = runTest {
         val pending = PendingImage.NewFromUri(ImageRef("staged-photo"))
         val old = "/files/original.jpg"
@@ -1569,6 +1602,7 @@ internal class ClickHandlerTest {
     ) : ExerciseHandlerStore {
 
         val events = mutableListOf<Event>()
+        val changes = mutableListOf<State>()
         val consumed = mutableListOf<Action>()
         var launchCount = 0
             private set
@@ -1597,10 +1631,12 @@ internal class ClickHandlerTest {
 
         override fun updateState(update: (State) -> State) {
             flow.value = update(flow.value)
+            changes += flow.value
         }
 
         override suspend fun updateStateImmediate(update: suspend (State) -> State) {
             flow.value = update(flow.value)
+            changes += flow.value
         }
 
         override suspend fun updateStateImmediate(state: State): Nothing =

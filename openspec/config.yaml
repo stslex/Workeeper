@@ -1,0 +1,48 @@
+schema: spec-driven
+githubCopilot:
+  cloudAgent: true
+skillsScope: project
+
+context: |
+  Communicate with the user in Russian.
+  Write all project artifacts, code and documentation in English.
+
+  Project:
+  - Workeeper is a fitness tracking application.
+  - Android is the shipping platform and must remain releasable.
+  - Kotlin Multiplatform and Compose Multiplatform migration
+    targets an iOS App Store release.
+
+  Source of truth:
+  - Read AGENTS.md before starting work.
+  - Use openspec/specs/ for current requirements and openspec/coverage.md for ownership.
+  - Use documentation/ for rationale, procedures, history and contracts awaiting transfer.
+  - Verify current behavior against source code and tests.
+  - Distinguish historical specifications from active decisions.
+
+  Development workflow:
+  - Perform read-only discovery before proposing changes.
+  - Require explicit maintainer approval before implementation.
+  - Keep implementation and independent review separate.
+  - Work in the existing checkout without creating Git worktrees.
+  - Leave merges to the maintainer. Never release as part of a change.
+
+rules:
+  proposal:
+    - Identify affected capabilities, platforms, compatibility risks and exclusions.
+    - Distinguish recording existing behavior from changing it.
+  specs:
+    - Specify observable outcomes and failure paths. Share common rules across platforms and scope exceptions explicitly.
+    - Keep implementation evidence and historical decisions outside requirements.
+  design:
+    - Explain ownership, alternatives and unresolved discrepancies. Cite stable source symbols and tests.
+  tasks:
+    - Include verification for affected platforms and update the coverage index when capability ownership changes.
+
+operations:
+  apply:
+    guidance:
+      - Check approval, preserve unrelated work and report missing execution evidence explicitly.
+  archive:
+    guidance:
+      - Check independent review, completed tasks and synchronized requirements before closing a change.

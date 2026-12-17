@@ -300,6 +300,8 @@ internal class ExercisePickerHandlerTest {
 
         val visible = state.value.bottomSheetState as BottomSheetState.ExercisePicker
         // Exact case-insensitive match → CTA suppressed (DB-level dedupe would kick in).
+        assertEquals("u-bench", visible.results.single().uuid)
+        assertEquals("Bench Press", visible.results.single().name)
         assertEquals(null, visible.createCtaLabel)
         assertEquals(null, visible.noMatchHeadline)
     }

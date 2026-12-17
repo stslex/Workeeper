@@ -146,6 +146,31 @@ internal class ExerciseDaoPagedActiveWithStatsTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun `selected tags form a union without duplicates and clearing restores untagged rows`() = runTest {
+        val a = Uuid.random()
+        val b = Uuid.random()
+        tagDao.insert(TagEntity(uuid = a, name = "Upper"))
+        tagDao.insert(TagEntity(uuid = b, name = "Lower"))
+        val ids = listOf("Alpha", "Beta", "Both", "Neither").associateWith { Uuid.random() }
+        for ((name, id) in ids) seedExercise(id, name)
+        exerciseTagDao.insert(
+            listOf(
+                ExerciseTagEntity(exerciseUuid = ids.getValue("Alpha"), tagUuid = a),
+                ExerciseTagEntity(exerciseUuid = ids.getValue("Beta"), tagUuid = b),
+                ExerciseTagEntity(exerciseUuid = ids.getValue("Both"), tagUuid = a),
+                ExerciseTagEntity(exerciseUuid = ids.getValue("Both"), tagUuid = b),
+            ),
+        )
+
+        val page = exerciseDao.pagedActiveWithStatsByTags(listOf(a, b)).load(
+            PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false),
+        ) as PagingSource.LoadResult.Page
+
+        assertEquals(listOf("Alpha", "Beta", "Both"), page.data.map { it.exercise.name })
+        assertEquals(listOf("Alpha", "Beta", "Both", "Neither"), loadAllRows().map { it.exercise.name })
+    }
+
+    @Test
     fun `pagedActiveWithStatsByTags filters by tag with stats preserved`() = runTest {
         val taggedUuid = Uuid.random()
         val untaggedUuid = Uuid.random()

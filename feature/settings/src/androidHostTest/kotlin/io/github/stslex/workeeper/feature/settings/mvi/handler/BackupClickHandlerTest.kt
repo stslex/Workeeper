@@ -843,6 +843,22 @@ internal class BackupClickHandlerTest {
         }
 
     @Test
+    fun returningManualOnlyUserKeepsAutomaticWorkDisabled() = runTest(testDispatcher) {
+        preferencesFlow.value = preferencesFlow.value.copy(
+            autoBackupBootstrapped = true,
+            schedule = BackupSchedule.ManualOnly,
+        )
+        handler.invoke(Action.Backup.ObserveAuth)
+        authFlow.value = BackupAuthDomain.Authenticated(AccountDomain("repeat@example.com", "Repeat"))
+        runCurrent()
+
+        assertEquals(BackupAuthUi.Authenticated("repeat@example.com", "Repeat"), store.stateFlow.value.backupAuth)
+        assertEquals(BackupSchedule.ManualOnly, preferencesFlow.value.schedule)
+        coVerify(exactly = 0) { autoBackupController.schedulePeriodic(any()) }
+        coVerify(exactly = 0) { autoBackupController.enqueueOneTime() }
+    }
+
+    @Test
     fun `re-sign-in after bootstrap does NOT emit snackbar but does rehydrate periodic`() =
         runTest(testDispatcher) {
             preferencesFlow.value = preferencesFlow.value.copy(

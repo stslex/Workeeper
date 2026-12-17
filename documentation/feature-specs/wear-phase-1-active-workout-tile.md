@@ -1,5 +1,7 @@
 # Wear OS Phase 1 — active-workout Tile and current-set controller
 
+> **Reference and history.** Current requirements live in [wear-surfaces](../../openspec/specs/wear-surfaces/spec.md), [wear-controller](../../openspec/specs/wear-controller/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** protocol/cache/reducer foundations and controller UI are implemented.
 The owner authorized the remaining Wear UI and synthetic lifecycle work on
 2026-09-22; see [Wear UI completion](wear-ui-completion.md) for the sequence and

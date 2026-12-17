@@ -1,5 +1,7 @@
 # KMP Phase 4 — `app:common`, the composition root leaves `:app:app`
 
+> **Reference and history.** Current requirements live in [navigation-ownership](../../openspec/specs/navigation-ownership/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Structural only. Android stays the product: no CMP applied, no iOS target, no behaviour change. This
 phase moves code and changes one dependency direction; it does not redesign anything it moves.
 

@@ -1,5 +1,7 @@
 # Database Redesign — v2 to v3
 
+> **Reference and history.** Current requirements live in [workout-data](../openspec/specs/workout-data/spec.md), [database-migrations](../openspec/specs/database-migrations/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document specifies the v3 schema of the Room database that
 replaces the current v2 schema described in
 [data-needs.md](data-needs.md). It covers the concrete entity

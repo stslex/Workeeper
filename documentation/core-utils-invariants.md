@@ -1,5 +1,7 @@
 # Core utils — invariants
 
+> **Implementation guide.** Current requirements live in [application-runtime](../openspec/specs/application-runtime/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 Properties of the small shared helpers in `core/core` that the implementation no longer shows:
 what each replaced, what breaks when it is "simplified" back, and the test that pins it. One
 section per helper.

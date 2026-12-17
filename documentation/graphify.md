@@ -1,5 +1,7 @@
 # Graphify repository index
 
+> **Implementation guide.** Current requirements live in [contributor-workflow](../openspec/specs/contributor-workflow/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 Graphify provides an advisory discovery index for repository-wide, multi-hop dependency and
 blast-radius exploration. It complements exact searches with `rg`; it does not define the
 architecture. Source code and canonical documents under `documentation/` always take precedence.

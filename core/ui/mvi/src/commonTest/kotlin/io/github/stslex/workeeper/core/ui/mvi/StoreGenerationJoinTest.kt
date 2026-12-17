@@ -123,6 +123,19 @@ internal class StoreGenerationJoinTest {
     }
 
     @Test
+    fun ownerClearAfterExplicitDisposalRunsCleanupOnce() = runTest {
+        val lifetime = AppScopeLifetime()
+        val store = probeStore(lifetime)
+        store.init(owner)
+        store.dispose()
+        assertEquals(1, store.handledActions.size)
+        store.clearAsViewModelStoreWould()
+        assertEquals(1, store.handledActions.size)
+        assertTrue(lifetime.isActive)
+        lifetime.cancelAndJoin()
+    }
+
+    @Test
     fun onClearedDisposesTheStoreExactlyOnce() = runTest {
         val lifetime = AppScopeLifetime()
         val store = probeStore(lifetime)

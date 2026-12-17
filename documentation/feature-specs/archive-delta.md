@@ -1,5 +1,7 @@
 # Archive — delta mapping (v3 stage 5, group 3)
 
+> **Reference and history.** Current requirements live in [archive](../../openspec/specs/archive/spec.md), [permanent-deletion](../../openspec/specs/permanent-deletion/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status: BUILT, except §2.1 — which is now RULED and scheduled, not open.**
 Everything else in this mapping is applied. Facts below are verified against the tree.
 

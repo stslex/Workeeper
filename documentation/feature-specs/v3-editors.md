@@ -1,5 +1,7 @@
 # v3 — The editors arc
 
+> **Reference and history.** Current requirements live in [exercise-editor](../../openspec/specs/exercise-editor/spec.md), [training-editor](../../openspec/specs/training-editor/spec.md), [plan-editor](../../openspec/specs/plan-editor/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Governing documents this one does **not** restate: `v3-redesign-spec.md` (foundation, palette,
 type, gates), `screen-extraction.md` Part 3 (exercise detail), Part 7 (the editors). Where this
 document and Part 7 disagree, **this document wins and says so in the row** — Part 7 was written

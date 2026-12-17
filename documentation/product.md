@@ -1,5 +1,7 @@
 # Product
 
+> **Implementation guide.** Current requirements live in [workout-start](../openspec/specs/workout-start/spec.md), [workout-data](../openspec/specs/workout-data/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document captures the product thesis for Workeeper: who it is for,
 what it does, and — equally important — what it explicitly does not do.
 It is the foundation for [features.md](features.md),

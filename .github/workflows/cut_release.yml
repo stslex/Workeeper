@@ -241,7 +241,7 @@ jobs:
             if gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT" > bump-commit.json 2> bump-commit.err; then
               verdict="$(jq -r '"verified=\(.commit.verification.verified), reason=\(.commit.verification.reason)"' \
                 bump-commit.json 2>/dev/null || echo "the commit could not be parsed")"
-              python3 .ci/.github/scripts/release_bump_guard.py --commit bump-commit.json \
+              ruby .ci/.github/scripts/release_bump_guard.rb --commit bump-commit.json \
                 --parent "$PARENT" --path gradle/libs.versions.toml || decision=$?
             else
               cat bump-commit.err

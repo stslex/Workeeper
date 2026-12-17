@@ -1,5 +1,7 @@
 # All-exercises — delta mapping (v3 stage 5, group 2)
 
+> **Reference and history.** Current requirements live in [exercise-library](../../openspec/specs/exercise-library/spec.md), [tags](../../openspec/specs/tags/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status: the mapping this screen's rebuild is built against. One region stops it — §6.**
 
 Read-only pass over `feature/all-exercises`, taken on `feature/v3-all-exercises`, stacked on

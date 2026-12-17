@@ -456,7 +456,7 @@ style:
       # is a privacy decision, reviewed as one, never a convenience edit.
       # GUARD: all three globs are load-bearing — dropping any one leaves a live way in.
       # GUARD: imports are only half the gate. WearDataLayerApiRule covers the spellings that carry
-      # no import, and assert_wear_transport_gate.py covers what detekt cannot police at all.
+      # no import, and wearTransportGate covers what detekt cannot police at all.
       # See documentation/lint-rules.md § `WearDataLayerApiRule`.
       - "com.google.android.gms.wearable"
       - "com.google.android.gms.wearable.*"
@@ -465,7 +465,7 @@ style:
     # GUARD: the Data Layer allowlist (wear-live-sync.md § 8), one exact path each. detekt matches
     # absolute paths, so the leading `**/` is the only wildcard allowed. The allowlisted files
     # leave this rule's other entries too; review covers that. The same entries exclude them from
-    # WearDataLayerApiRule, and assert_wear_transport_gate.py is the exact-path authority.
+    # WearDataLayerApiRule, and wearTransportGate is the exact-path authority.
     excludes:
       - "**/feature/wear-bridge/src/main/kotlin/io/github/stslex/workeeper/feature/wear_bridge/transport/WearRpcListenerService.kt"
       - "**/app/wear/src/main/kotlin/io/github/stslex/workeeper/wear/transport/PlayServicesWearLink.kt"

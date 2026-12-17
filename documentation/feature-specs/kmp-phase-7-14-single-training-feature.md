@@ -1,5 +1,7 @@
 # KMP Phase 7.14 — feature:single-training becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [training-editor](../../openspec/specs/training-editor/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 53605e1265a4e34e75b2faa38058e5566bb9f0db (2026-10-19, merge of #339,

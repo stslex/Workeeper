@@ -57,6 +57,33 @@ internal class StoreEventPressureTest {
     }
 
     @Test
+    fun newCollectorReceivesOnlyEventsSentAfterSubscription() = runTest {
+        val lifetime = AppScopeLifetime()
+        val store = PressureStore(
+            storeDispatchers = StoreDispatchers(
+                defaultDispatcher = dispatcher,
+                mainImmediateDispatcher = dispatcher,
+            ),
+            appScopeLifetime = lifetime,
+        )
+        store.init(owner)
+        try {
+            store.sendEvent(PressureEvent.DeliveryRequested(1))
+            advanceUntilIdle()
+            val seen = mutableListOf<Int>()
+            val collector = launch { store.event.collect { seen += it.index } }
+            advanceUntilIdle()
+            store.sendEvent(PressureEvent.DeliveryRequested(2))
+            advanceUntilIdle()
+            collector.cancel()
+            assertEquals(listOf(2), seen)
+        } finally {
+            store.dispose()
+            lifetime.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun everyEventSubmittedUnderBufferPressureIsObservedExactlyOnce() = runTest {
         val lifetime = AppScopeLifetime()
         val store = PressureStore(

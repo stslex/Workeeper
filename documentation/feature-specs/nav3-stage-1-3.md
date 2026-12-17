@@ -1,5 +1,7 @@
 # Nav3 migration — stage 1.3: swap the implementation
 
+> **Reference and history.** Current requirements live in [navigation](../../openspec/specs/navigation/spec.md), [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Successor to [nav3-migration.md](nav3-migration.md) §3 and [nav3-stage-1-2.md](nav3-stage-1-2.md).
 Stage 1.1 = #221 (oracle), stage 1.2 = #222 (contracts, merged `c34fe7cec`). Prerequisites shipped
 before this spec: #223 (navbar a11y + `checkAppClosed` hardening + **triage rule re-pinned to zero

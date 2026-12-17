@@ -1,5 +1,7 @@
 # KMP Phase 7.19A — move the recovery launch to the Android host
 
+> **Reference and history.** Current requirements live in [android-host](../../openspec/specs/android-host/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed for review. Discovery base `c06871dd134f7770f08da62a8ac54d589257fa20` on
 `dev`, 2 November 2026. This document specifies one Android preparation PR for sharing
 `:app:common`. Runtime checks below are acceptance criteria for that PR.
@@ -110,7 +112,7 @@ navigation device suite assertions intact.
 Run independently reversible, compile-valid negatives for the discarded host callback,
 wrong scenario or missing explicit stamp, stale callback capture, and restored recovery
 edge. For each, identify the expected failing test/gate, restore bytes and mode, rerun green.
-Use the [mutation harness](../mockups/mutation_harness.py) for supported Gradle mutations.
+Use the [mutation harness](../mockups/mutation_harness.rb) for supported Gradle mutations.
 Use a disposable source fixture or byte/mode snapshot with guaranteed restoration for a
 Python source-gate control. Compilation failure is not an accepted behavioral negative.
 

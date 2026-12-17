@@ -3,6 +3,6 @@
      Google Play services reads android_wear_capabilities by name, so the resource shrinker sees an
      unused array. R8's resource shrinker (the default since AGP 9.0) reads tools:keep only from keep
      files under res/raw, never from the root of a values file, so the keep lives here. The bundle
-     identity gate (assert_play_bundle.py G9) checks the array in the release bundle. -->
+     identity gate (assert_play_bundle.rb G9) checks the array in the release bundle. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
     tools:keep="@array/android_wear_capabilities" />

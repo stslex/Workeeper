@@ -20,6 +20,7 @@ import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreOwnerId
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreProtocolRead
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreProtocolState
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreSourceRef
+import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreStateRepository
 import io.github.stslex.workeeper.core.data.backup.api.restore.RestoreTerminal
 import io.github.stslex.workeeper.core.data.backup.api.restore.UndoRef
 import io.github.stslex.workeeper.core.data.backup.api.result.BackupResult
@@ -56,6 +57,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.robolectric.annotation.Config
 import tech.apter.junit.jupiter.robolectric.RobolectricExtension
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.nio.file.Path as NioPath
 
@@ -66,6 +68,84 @@ internal class ForeignInstallTransferIntegrationTest {
 
     @TempDir
     lateinit var tempDir: NioPath
+
+    @Test
+    fun lostAcknowledgementReplaysOneDurableNotice() = runTest {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val install = InstallContext(base, tempDir.resolve("replay").toFile())
+        val files = RestoreRecoveryFilesImpl(install, Dispatchers.IO)
+        val ref = UndoRef(ACTIVE_OWNER)
+        val terminal = RestoreTerminal.RestoreSucceeded(ACTIVE_OWNER, ACTIVE_DATE + 1, true)
+        val expected = AppDialog.RestoreSuccess(ACTIVE_DATE + 1, true, ACTIVE_OWNER)
+        for (launch in 1..3) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val state = RestoreStateRepositoryImpl(
+                    GenerationFactory(install.restorePreferencesFile(), scope, install),
+                    files,
+                )
+                val dialogs = AppDialogRepository(
+                    GenerationFactory(install.appDialogPreferencesFile(), scope, install),
+                    files,
+                )
+                if (launch == 1) {
+                    publishAttemptAssets(files, install, ACTIVE_OWNER)
+                    assertTrue(state.beginAttempt(restoreAttempt(ACTIVE_OWNER)))
+                    assertTrue(state.recordAttemptCommitted(ACTIVE_OWNER))
+                    val replace = ActiveUndoTransition.Replace(ActiveUndo(ref, ACTIVE_DATE))
+                    assertTrue(state.finalizeAttempt(ACTIVE_OWNER, replace, terminal))
+                } else if (launch == 2) {
+                    assertEquals(terminal, currentState(state.readProtocol()).terminalOutbox)
+                    assertEquals(expected, dialogs.currentDialog.first())
+                } else {
+                    assertNull(currentState(state.readProtocol()).terminalOutbox)
+                    assertNull(dialogs.currentDialog.first())
+                    continue
+                }
+
+                val snapshot = mockk<DatabaseSnapshotProvider>(relaxed = true)
+                coEvery { snapshot.getUndoFile(ref) } returns install.filesDir.resolve("undo")
+                coEvery { snapshot.validateUndo(ref) } returns BackupResult.Success(Unit)
+                coEvery { snapshot.sweepRecoveryFiles(any()) } returns
+                    RestoreGarbageCollectionReport(emptyList(), emptyList())
+                val published = mutableListOf<AppDialog>()
+                val publisher = object : AppDialogPublisher by dialogs {
+                    override suspend fun publish(dialog: AppDialog) {
+                        dialogs.publish(dialog)
+                        published += dialog
+                    }
+                }
+                val attempts = mutableListOf<RestoreOwnerId>()
+                val repository = object : RestoreStateRepository by state {
+                    override suspend fun acknowledgeTerminal(owner: RestoreOwnerId): Boolean {
+                        attempts += owner
+                        if (launch == 1) throw IOException("lost acknowledgement")
+                        return state.acknowledgeTerminal(owner)
+                    }
+                }
+                val coordinator = RestoreRecoveryCoordinator(
+                    appReinitializer = mockk(relaxed = true),
+                    platformInfo = mockk(relaxed = true),
+                    snapshotProvider = snapshot,
+                    databaseReplacement = mockk(relaxed = true),
+                    restoreStateRepository = repository,
+                    appDialogPublisher = publisher,
+                    reporter = mockk(relaxed = true),
+                )
+                coordinator.handlePostRestoreLaunch()
+                assertEquals(listOf(expected), published)
+                assertEquals(listOf(ACTIVE_OWNER), attempts)
+                assertEquals(expected, dialogs.currentDialog.first())
+                if (launch == 2) {
+                    assertNull(currentState(state.readProtocol()).terminalOutbox)
+                    dialogs.dismiss(expected)
+                    assertNull(dialogs.currentDialog.first())
+                }
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+            }
+        }
+    }
 
     @Test
     fun `foreign transferred protocol is cleared and healthy B starts normally byte exact`() =

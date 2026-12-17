@@ -6,7 +6,7 @@ kotlin = "2.4.10"
 ksp = "2.3.9"
 androidGradlePlugin = "9.3.0"
 androidTools = "32.3.0"
-# Manifest dumper of the bundle identity gate (.github/scripts/assert_play_bundle.py). The same
+# Manifest dumper of the bundle identity gate (.github/scripts/assert_play_bundle.rb). The same
 # version AGP 9.3.0 packages bundles with; bump it with AGP (ci-cd.md § "Bundle identity gate").
 bundletool = "1.18.3"
 

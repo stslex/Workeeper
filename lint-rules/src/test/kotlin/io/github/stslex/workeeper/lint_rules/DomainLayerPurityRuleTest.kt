@@ -205,6 +205,21 @@ internal class DomainLayerPurityRuleTest {
     }
 
     @Test
+    fun rejectsPlatformResourcesInDomainMappers() {
+        val findings = rule.lintForPath(
+            "src/main/kotlin/io/github/stslex/workeeper/feature/example/domain/mapper/ExampleMapper.kt",
+            """
+            package io.github.stslex.workeeper.feature.example.domain.mapper
+
+            import android.content.res.Resources
+
+            fun map(resources: Resources) = resources.displayMetrics
+            """.trimIndent(),
+        )
+        assertEquals(1, findings.size)
+    }
+
+    @Test
     fun `flags android import in domain mapper (mapper exemption is data-only)`() {
         val findings = rule.lintForPath(
             "src/main/kotlin/io/github/stslex/workeeper/feature/example/domain/mapper/ExampleMapper.kt",

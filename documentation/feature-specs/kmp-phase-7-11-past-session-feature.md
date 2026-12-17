@@ -1,5 +1,7 @@
 # KMP Phase 7.11 — feature:past-session becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [session-history](../../openspec/specs/session-history/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 5beefec84f773fd69ceaf96ca2a220699c95c838 (2026-10-16, merge of #334).

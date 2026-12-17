@@ -7,6 +7,7 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.crashlytics.crashlytics
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.robolectric.annotation.Config
 import tech.apter.junit.jupiter.robolectric.RobolectricExtension
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * The real Firebase holders against mocked sinks: a redacted line or event is dropped as a repeat
@@ -57,6 +60,22 @@ internal class FirebaseHolderDebounceTest {
 
         verify(exactly = 1) { crashlytics.log(OTHER_LINE) }
         verify(exactly = 2) { crashlytics.log(LINE) }
+    }
+
+    @Test
+    fun eachRepeatExtendsTheTwoSecondSuppressionWindow() {
+        val filter = EventsFilter()
+        val origin = TimeSource.Monotonic.markNow()
+        val delivered = mutableListOf<Int>()
+        var elapsed = 0
+        mockkObject(TimeSource.Monotonic) {
+            every { TimeSource.Monotonic.markNow() } answers { origin + elapsed.milliseconds }
+            for (millis in listOf(0, 1000, 2000, 3000, 5000, 7001)) {
+                elapsed = millis
+                filter("same") { delivered += millis }
+            }
+        }
+        assertEquals(listOf(0, 7001), delivered)
     }
 
     @Test

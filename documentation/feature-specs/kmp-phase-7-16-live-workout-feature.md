@@ -1,5 +1,7 @@
 # KMP Phase 7.16 — feature:live-workout. Part A: the launch failure seam (PR-L)
 
+> **Reference and history.** Current requirements live in [live-workout](../../openspec/specs/live-workout/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — Part A by PR #344, Part B by PR #345, Part C by the PR whose merge brought
 this line to dev.
 

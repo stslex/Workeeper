@@ -1,8 +1,14 @@
 # Claude Code project context
 
-Project context for Claude Code (`claude.ai/code`) when working in this repository. Treat the
-documents under [documentation/](documentation/) as the source of truth; do not duplicate their
-content in this file.
+Project context for Claude Code (`claude.ai/code`) when working in this repository.
+
+Use the [OpenSpec index](openspec/coverage.md) to find current requirements in
+[openspec/specs/](openspec/specs/). Read [the change workflow](openspec/README.md)
+before proposing behavior changes. [Documentation](documentation/) owns procedures,
+rationale, historical decisions and areas awaiting transfer. Report conflicts with
+the implementation and tests. Keep planned changes separate from accepted behavior.
+
+Keep OpenSpec tasks in the existing checkout and serialize their edits there.
 
 ## Common Gradle commands
 
@@ -17,11 +23,11 @@ content in this file.
 
 # Static analysis
 ./gradlew detekt                  # gate: reports, never writes (autoCorrect is off)
-./gradlew detekt --auto-correct   # opt in to the formatter role for this run only
+./gradlew detekt --auto-correct --no-configuration-cache   # opt in to the formatter role for this run only
 ./gradlew lintDebug
 
-# Pre-commit hook — installs .githooks (core.hooksPath). Runs detekt on every
-# commit; its early exit skips lintDebug only. See lint-rules.md.
+# Pre-commit hook — installs .githooks (core.hooksPath). Runs detekt for staged Kotlin additions,
+# copies, modifications and renames. Skips lintDebug. See lint-rules.md.
 ./setup-hooks.sh
 ```
 
@@ -51,7 +57,7 @@ maintainer bypass or a history rewrite to undo.
 `rebase`, `cherry-pick`, `revert`, `am`, a non-fast-forward `pull`, or a push that carries new
 commits — **invoke the [`signed-commits`](.claude/skills/signed-commits/SKILL.md) skill**, even
 when the user never mentioned signing. The procedure lives in the skill; do not duplicate it
-here. A `PreToolUse` hook (`.claude/hooks/require-signed-commits.py`, registered in
+here. A `PreToolUse` hook (`.claude/hooks/require-signed-commits.rb`, registered in
 `.claude/settings.json`) blocks the unsigned cases, but it is a local backstop — GitHub's
 `verification.verified` is the authority.
 
@@ -144,19 +150,19 @@ skill when the user asks for one of these tasks:
 - UI tests (`ui_tests.yml`) run weekly (Mondays 05:00 UTC, against `dev`; the cron activates
   once the workflow reaches `master` with a release) and on manual dispatch; they do not
   gate PRs.
-- `mockup_gate.yml` runs `documentation/mockups/shell_gate.py` on every PR except those into
+- `mockup_gate.yml` runs `documentation/mockups/shell_gate.rb` on every PR except those into
   `master`, plus its `--target f52462c7` known negative, which must go red. Editing
   `documentation/mockups/pass2d.html` **or** `AppColors.kt` can red it; reproduce with
-  `python3 documentation/mockups/shell_gate.py --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
+  `ruby documentation/mockups/shell_gate.rb --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
   where `$PR_BASE` is the branch the PR targets — `dev` for most work, but the branch below
   you in a stack, which is what CI uses and is not the same baseline.
   A `:root` token change must be declared with an `Allow-root-change: <names>` commit trailer —
   the workflow reads the declaration out of the commits in the range, never from a flag.
-- The pre-commit hook in `.githooks/pre-commit` **runs `./gradlew detekt` on every commit**
+- The pre-commit hook in `.githooks/pre-commit` runs Detekt for staged Kotlin additions, copies, modifications and renames
   (`core.hooksPath = .githooks`). Its early `exit 0` sits *after* the detekt block, so it skips
   `lintDebug` only — Android Lint is CI-gated, detekt is gated both locally and in CI.
 - detekt runs with `autoCorrect = false`: it reports, it never writes to the tree it verifies.
-  Formatting is an explicit per-run opt-in (`./gradlew detekt --auto-correct`).
+  Formatting is an explicit per-run opt-in (`./gradlew detekt --auto-correct --no-configuration-cache`).
 - Privacy policy at `docs/index.md` and `docs/_config.yml` are locked by Play Console; do not
   modify them.
 - Set types live in `core/database/.../exercise/model/SetsEntityType.kt`; check the migration

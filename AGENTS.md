@@ -1,8 +1,15 @@
 # Agents project context
 
 Project context for OpenAI Codex / Cursor agents (and any other tool that follows the
-`AGENTS.md` convention) working in this repository. Treat the documents under
-[documentation/](documentation/) as the source of truth; do not duplicate their content here.
+`AGENTS.md` convention) working in this repository.
+
+Use the [OpenSpec index](openspec/coverage.md) to find current requirements in
+[openspec/specs/](openspec/specs/). Read [the change workflow](openspec/README.md)
+before proposing behavior changes. [Documentation](documentation/) owns procedures,
+rationale, historical decisions and areas awaiting transfer. Report conflicts with
+the implementation and tests. Keep planned changes separate from accepted behavior.
+
+Keep OpenSpec tasks in the existing checkout and serialize their edits there.
 
 ## Common Gradle commands
 
@@ -51,7 +58,7 @@ taking 35 min — same green, but only the second is evidence.
 ### Mutating the tree: use the harness. Do not hand-revert.
 
 ```bash
-python3 documentation/mockups/mutation_harness.py \
+ruby documentation/mockups/mutation_harness.rb \
     --file <repo-relative path> \
     --find '<anchor, must match exactly once>' \
     --replace '<what to put in its place>' \
@@ -59,8 +66,8 @@ python3 documentation/mockups/mutation_harness.py \
     --expect RED          # exits non-zero on any other verdict
 ```
 
-That is the whole rule. It snapshots the file's bytes, mutates, runs the gate, and restores in a
-`finally` with a post-restore assertion — **it has no idea what HEAD is, so it cannot lose
+That is the whole rule. It snapshots the file's bytes, mutates, runs the gate, and restores in an
+`ensure` with a post-restore assertion — **it has no idea what HEAD is, so it cannot lose
 uncommitted work.** It also refuses on an anchor that does not match exactly once (exit 2, tree
 untouched), reports a compile failure as `INVALID` rather than `RED`, and refuses a verdict when
 Gradle reports the mutated task `UP-TO-DATE`/`FROM-CACHE`. Registered `CASES` in the same file are
@@ -439,10 +446,10 @@ If no listed skill applies, continue with the normal repository instructions.
 - UI tests (`ui_tests.yml`) run weekly (Mondays 05:00 UTC, against `dev`; the cron activates
   once the workflow reaches `master` with a release) and on manual dispatch; they do not
   gate PRs.
-- `mockup_gate.yml` runs `documentation/mockups/shell_gate.py` on every PR except those into
+- `mockup_gate.yml` runs `documentation/mockups/shell_gate.rb` on every PR except those into
   `master`, plus its `--target f52462c7` known negative, which must go red. Editing
   `documentation/mockups/pass2d.html` **or** `AppColors.kt` can red it; reproduce with
-  `python3 documentation/mockups/shell_gate.py --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
+  `ruby documentation/mockups/shell_gate.rb --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
   where `$PR_BASE` is the branch the PR targets — `dev` for most work, but the branch below
   you in a stack, which is what CI uses and is not the same baseline.
   A `:root` token change must be declared with an `Allow-root-change: <names>` commit trailer —

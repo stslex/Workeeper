@@ -541,7 +541,14 @@ internal class AppRuntimeReplacementTest {
         assertInstanceOf(ReplacementOutcome.Fatal::class.java, outcome)
         assertEquals(RuntimePhase.Fatal, runtime.phases.value)
         assertEquals(listOf("beforeMutation", "fatal"), effects.calls)
+
+        val retry = RecordingEffects(newOwner())
+        val refused = runtime.replace(restoreOperation(sourceFile("retry.db"), retry.attemptId), retry)
+        assertInstanceOf(ReplacementOutcome.Fatal::class.java, refused)
+        assertTrue(retry.calls.isEmpty())
         assertEquals(1, processRestarts, "cold recovery must inspect any persisted Prepared state")
+        assertEquals(IMMUTABLE_UNDO_CONTENT, undoFiles[UndoRef(effects.attemptId)]?.readText())
+        assertEquals("snapshot-bytes", restoreSources[RestoreSourceRef(effects.attemptId)]?.readText())
         assertTrue(protocolLog.isEmpty())
     }
 
@@ -1382,11 +1389,44 @@ internal class AppRuntimeReplacementTest {
         }
 
     @Test
-    fun `restart-process policy keeps UI and worker admission closed until restart`() =
+    fun restartWaitsForUi() = verifyRestartDrain(HeldAccess.UI)
+
+    @Test
+    fun restartWaitsForBackup() = verifyRestartDrain(HeldAccess.BACKUP)
+
+    @Test
+    fun restartWaitsForWear() = verifyRestartDrain(HeldAccess.WEAR)
+
+    private enum class HeldAccess { UI, BACKUP, WEAR }
+
+    private fun verifyRestartDrain(last: HeldAccess) =
         runtimeTest(replacementPolicy = ReplacementPolicy.RestartProcess) { runtime ->
             val genOne = runtime.currentGeneration
 
-            val outcome = runtime.replace(restoreOperation(sourceFile()))
+            val ui = requireNotNull(runtime.admitUiGeneration(genOne.id))
+            val backup = requireNotNull(runtime.awaitBackupWorkLease())
+            val wear = requireNotNull(runtime.awaitWearBridgeWorkLease())
+            val replacement = async { runtime.replace(restoreOperation(sourceFile())) }
+
+            fun assertWaiting() {
+                runCurrent()
+                assertFalse(replacement.isCompleted)
+                assertFalse(protocolLog.contains("close"))
+                assertFalse(protocolLog.contains("swap"))
+                assertEquals(0, processRestarts)
+            }
+
+            val access = HeldAccess.entries.sortedBy { it == last }
+            for (held in access) {
+                assertWaiting()
+                when (held) {
+                    HeldAccess.UI -> runtime.releaseUiGeneration(ui)
+                    HeldAccess.BACKUP -> backup.release()
+                    HeldAccess.WEAR -> wear.release()
+                }
+            }
+            val outcome = replacement.await()
+            assertTrue(protocolLog.indexOf("close") in 0 until protocolLog.indexOf("swap"))
 
             val completed = assertInstanceOf(ReplacementOutcome.Completed::class.java, outcome)
             assertNull(completed.generation, "no in-process successor under RestartProcess")
@@ -1786,6 +1826,7 @@ internal class AppRuntimeReplacementTest {
 
             assertInstanceOf(ReplacementOutcome.Completed::class.java, outcome)
             assertEquals(listOf(appliedRef), appliedUndoRefs)
+            coVerify(exactly = 0) { provider.createUndo(any()) }
             assertTrue(sourceA.exists(), "durable finalization owns deletion of applied A")
             assertEquals("P", previous.readText(), "unrelated active P survives")
             coVerify(exactly = 0) { provider.deleteUndo(DEFAULT_UNDO_REF) }

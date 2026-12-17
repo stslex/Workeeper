@@ -1,5 +1,7 @@
 # Feature spec — Drive backup and restore
 
+> **Reference and history.** Current requirements live in [drive-auth](../../openspec/specs/drive-auth/spec.md), [drive-backup](../../openspec/specs/drive-backup/spec.md), [automatic-backup](../../openspec/specs/automatic-backup/spec.md), [backup-restore](../../openspec/specs/backup-restore/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Landed across PRs introducing `core/data/backup/api`,
 `core/data/backup/google-drive`, `core/data/backup/scheduling`,
 `core/data/backup/worker`, and the `feature/settings` integration. For current

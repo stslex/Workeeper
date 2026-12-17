@@ -1,5 +1,7 @@
 # KMP Phase 7.7 — `feature:plan-editor` becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [plan-editor](../../openspec/specs/plan-editor/spec.md), [exercise-plans](../../openspec/specs/exercise-plans/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** IMPLEMENTED FOR REVIEW — MAINTAINER MERGE REQUIRED
 
 **Target branch:** `dev`

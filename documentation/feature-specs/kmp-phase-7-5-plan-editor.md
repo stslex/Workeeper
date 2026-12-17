@@ -1,5 +1,7 @@
 # KMP Phase 7.5 — `core:ui:plan-editor` becomes the shared plan-presentation leaf
 
+> **Reference and history.** Current requirements live in [plan-editor](../../openspec/specs/plan-editor/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implementation PR #267 merged into `dev` on 2026-08-29.
 
 **Delivery:** base `a34884ad7154edeaeee3cff2b6df8bb334ce9343` · reviewed head

@@ -92,6 +92,8 @@ final class ReplacementRowsTests: WorkeeperUITestCase {
         let terminal = expected == "A" ? "Restore failed" : "Restore complete"
         XCTAssertTrue(["A", "B"].contains(expected))
         try launchFixture()
+        ready(app.staticTexts[terminal], "Terminal not shown before process exit")
+        try relaunch("before-acknowledgement")
         acknowledgeTerminal(terminal)
         ready(element("HomeGraph"), "Recovered installation did not admit Home")
         tap("BottomAppBarItem_TRAININGS")

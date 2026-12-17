@@ -1,5 +1,7 @@
 # App-Scope Collapse — Execution Spec
 
+> **Reference and history.** Current requirements live in [application-runtime](../openspec/specs/application-runtime/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 **Status:** authored from Step-3 code anchors at `feature/metro-batch` HEAD `343c1896` (2026-07-13).
 This document is **authored from the committed code, not from a prior spec** — there was no earlier
 committed execution spec to sync. Where a section states a decision (D1, D2, …), the decision text is

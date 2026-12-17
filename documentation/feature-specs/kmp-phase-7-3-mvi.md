@@ -1,5 +1,7 @@
 # KMP Phase 7.3 — `core:ui:mvi` becomes the shared Store runtime
 
+> **Reference and history.** Current requirements live in [mvi-lifecycle](../../openspec/specs/mvi-lifecycle/spec.md), [screen-state](../../openspec/specs/screen-state/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — PR #262 merged into `dev` on 2026-08-28; implementation and verification
 records remain in §20
 

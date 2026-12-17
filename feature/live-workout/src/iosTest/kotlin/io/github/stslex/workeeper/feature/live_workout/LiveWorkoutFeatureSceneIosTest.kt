@@ -59,6 +59,7 @@ import io.github.stslex.workeeper.feature.live_workout.mvi.store.BottomSheetStat
 import io.github.stslex.workeeper.feature.live_workout.mvi.store.DialogState
 import io.github.stslex.workeeper.feature.live_workout.mvi.store.LiveWorkoutStore.Action
 import io.github.stslex.workeeper.feature.live_workout.mvi.store.LiveWorkoutStore.State
+import io.github.stslex.workeeper.feature.live_workout.mvi.store.PendingUndo
 import io.github.stslex.workeeper.feature.live_workout.resources.feature_live_workout_action_delete_exercise
 import io.github.stslex.workeeper.feature.live_workout.resources.feature_live_workout_action_edit_plan
 import io.github.stslex.workeeper.feature.live_workout.resources.feature_live_workout_action_reset_sets
@@ -730,6 +731,24 @@ class LiveWorkoutFeatureSceneIosTest {
             ),
             actions,
         )
+        val undo = PendingUndo(
+            id = 42L,
+            message = "Exercise removed",
+            restoreExercises = loaded.exercises,
+            restoreDrafts = loaded.setDrafts,
+            restoreOverrides = loaded.rowCountOverrides,
+            deferredCommit = PendingUndo.DeferredCommit(PE_BENCH, "bench", removeFromPlan = true),
+        )
+        mainClock.autoAdvance = false
+        shown.value = Shown.Screen(loaded.copy(pendingUndo = undo))
+        mainClock.advanceTimeBy(4_800)
+        onNodeWithTag("LiveWorkoutUndoToast", useUnmergedTree = true).assertExists()
+        val timeout = Action.Click.OnUndoTimeout(undo.id)
+        assertEquals(0, actions.count { it == timeout })
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertEquals(1, actions.count { it == timeout })
+        mainClock.autoAdvance = true
         trace("all assertions complete")
     }
 

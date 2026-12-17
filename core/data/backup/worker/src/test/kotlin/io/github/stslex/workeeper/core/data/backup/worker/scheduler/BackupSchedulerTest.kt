@@ -83,6 +83,7 @@ internal class BackupSchedulerTest {
             .get()
             .single()
         assertEquals(NetworkType.CONNECTED, info.constraints.requiredNetworkType)
+        assertEquals(TimeUnit.DAYS.toMillis(7), info.periodicityInfo?.repeatIntervalMillis)
     }
 
     @Test
@@ -143,17 +144,17 @@ internal class BackupSchedulerTest {
 
     @Test
     fun `enqueueOneTime KEEP policy dedupes rapid double-taps`() = runTest {
-        scheduler.enqueueOneTime()
-        scheduler.enqueueOneTime()
-
-        val infos = WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWork(UNIQUE_ONE_TIME_NAME)
+        val manager = WorkManager.getInstance(context)
+        fun pending() = manager.getWorkInfosForUniqueWork(UNIQUE_ONE_TIME_NAME)
             .get()
-        // Each enqueue with KEEP either keeps the in-flight one or enqueues fresh.
-        // With SynchronousExecutor the first finishes before the second arrives, so
-        // both can land in the history — the contract is "never duplicate at the
-        // same time", which the unique name enforces.
-        assertTrue(infos.isNotEmpty())
+            .filterNot { it.state.isFinished }
+            .single()
+
+        scheduler.enqueueOneTime()
+        val first = pending()
+        assertEquals(WorkInfo.State.ENQUEUED, first.state)
+        scheduler.enqueueOneTime()
+        assertEquals(first.id, pending().id)
     }
 
     @Test

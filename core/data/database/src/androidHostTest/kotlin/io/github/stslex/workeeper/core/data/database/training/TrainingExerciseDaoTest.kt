@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.stslex.workeeper.core.data.database.training
 
+import android.database.sqlite.SQLiteConstraintException
 import io.github.stslex.workeeper.core.data.database.BaseDatabaseTest
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseEntity
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseTypeEntity
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,6 +38,20 @@ internal class TrainingExerciseDaoTest : BaseDatabaseTest() {
     @AfterEach
     fun teardown() {
         clearDb()
+    }
+
+    @Test
+    fun `a different position cannot add the same exercise to a training twice`() = runTest {
+        val training = Uuid.random()
+        val exercise = Uuid.random()
+        seedTrainingAndExercise(training, exercise)
+        val original = TrainingExerciseEntity(training, exercise, position = 0)
+        dao.insert(original)
+
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking { dao.insert(original.copy(position = 1)) }
+        }
+        assertEquals(listOf(original), dao.getByTraining(training))
     }
 
     @Test

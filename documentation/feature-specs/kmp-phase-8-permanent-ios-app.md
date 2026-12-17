@@ -1,5 +1,7 @@
 # KMP Phase 8 — Launch the permanent iOS app
 
+> **Reference and history.** Current requirements live in [ios-host](../../openspec/specs/ios-host/spec.md), [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Proposed for maintainer review. Discovery revision: [`dev@4106c85b`](https://github.com/stslex/Workeeper/commit/4106c85be17f479e081c4e5072501b18b79310b3), after [#363](https://github.com/stslex/Workeeper/pull/363) incorporated [#364](https://github.com/stslex/Workeeper/pull/364). Implementation requires Ilya’s explicit GO.
 
 **Exit condition.** From a clean checkout, build and install a repository-owned app on an arm64 iOS simulator. A hosted XCTest observes its real window. An XCUITest opens Home and Trainings, creates an exercise and a training template through the production UI, terminates the process and finds that template with the same exercise after relaunch. Android remains releasable.
@@ -98,7 +100,7 @@ Implement the proposed `WORKKEEPER_VERIFY_GRADLE` Xcode setting so the **invoked
 
 Add a dedicated macOS simulator app job to the [unified workflow](../../.github/workflows/android_build_unified.yml). Use the same resolved SHA/tree as its Native siblings. Preserve the existing required `KMP iOS kit smoke` check and make acceptance depend on the successful app job and its exact-source result as well as the existing simulator/device evidence. Retain `.xcresult`, command output, exact test names/counts and version/device information. Reject missing, stale or wrong-source evidence, including on selective reruns. Leave resource caching/ownership of the other macOS jobs intact.
 
-Keep the existing [Native task runner](../../.github/scripts/run_kmp_native.sh) in both `simulator` and `device` modes. The unified workflow separately runs the [two-process epoch proof](../../.github/scripts/prove_ios_install_epoch_relaunch.py), the [synchronization proof](../../.github/scripts/prove_ios_install_epoch_sync.py) and the [Native evidence collector/aggregate](../../.github/scripts/kmp_native_evidence.py). Preserve these checks and the device-link verification. Preserve every baseline identity and add new tests to the owning manifest where applicable. Run Android gates with the same `G` flags; keep Detekt separate:
+Keep the existing [Native task runner](../../.github/scripts/run_kmp_native.sh) in both `simulator` and `device` modes. The unified workflow separately runs the [two-process epoch proof](../../.github/scripts/prove_ios_install_epoch_relaunch.py), the [synchronization proof](../../.github/scripts/prove_ios_install_epoch_sync.rb) and the [Native evidence collector/aggregate](../../.github/scripts/kmp_native_evidence.py). Preserve these checks and the device-link verification. Preserve every baseline identity and add new tests to the owning manifest where applicable. Run Android gates with the same `G` flags; keep Detekt separate:
 
 ```bash
 ./gradlew assembleDebug assembleDebugAndroidTest "${G[@]}"

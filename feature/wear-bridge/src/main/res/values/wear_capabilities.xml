@@ -5,7 +5,7 @@
          the phone by WearProtocol.PHONE_CAPABILITY, which a phone test pins to this item.
          Nothing in code references the array, so release builds keep it through
          res/raw/workeeper_wear_bridge_keep.xml: a tools:keep on this file's root is not read by
-         R8's resource shrinker. assert_play_bundle.py G9 checks the release bundle. -->
+         R8's resource shrinker. assert_play_bundle.rb G9 checks the release bundle. -->
     <string-array
         name="android_wear_capabilities"
         tools:ignore="Typos">

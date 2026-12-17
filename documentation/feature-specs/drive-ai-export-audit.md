@@ -1,5 +1,7 @@
 # Drive backup audit — basis for an "AI-readable Drive snapshot" enhancement
 
+> **Reference and history.** Current requirements live in [drive-export](../../openspec/specs/drive-export/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** read-only audit, **frozen at the tree it was taken against**. It designs nothing and
 changes no code, and it is NOT re-verified on every head — the backup/restore internals it
 describes predate the KMP Phase 5 runtime work (PR #252), so treat cited line numbers and the

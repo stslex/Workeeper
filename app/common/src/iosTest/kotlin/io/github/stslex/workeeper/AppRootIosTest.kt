@@ -16,6 +16,10 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.stslex.workeeper.app.common.di.AppUiPhase
 import io.github.stslex.workeeper.core.ui.navigation.NavResultKey
 import io.github.stslex.workeeper.core.ui.navigation.NavResultsSource
@@ -209,6 +213,83 @@ class AppRootIosTest {
     }
 
     @Test
+    fun rootBackFallsThroughToThePlatformAndLeavesHomeMounted() = runComposeUiTest {
+        englishLocale()
+        val fixture = AppRootNativeFixture()
+        val owner = RootOwner()
+        val generations = RootGenerations(owner)
+        val visible = mutableStateOf(true)
+        var fallbacks = 0
+        val dispatch = object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = NavigationEventDispatcher(
+                onBackCompletedFallback = { fallbacks++ },
+            )
+        }
+        val input = DirectNavigationEventInput()
+        runOnIdle { dispatch.navigationEventDispatcher.addInput(input) }
+        try {
+            setContent {
+                if (visible.value) {
+                    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides dispatch) {
+                        App(generations, { fixture }, {})
+                    }
+                }
+            }
+            onNodeWithTag("HomeGraph").assertIsDisplayed()
+            runOnIdle { fixture.navigatorEventBus.navTo(Screen.ExerciseImage("file:///back.png")) }
+            waitForIdle()
+            onNodeWithTag("ImageViewerGraph").assertIsDisplayed()
+
+            runOnIdle { input.backCompleted() }
+            waitForIdle()
+            onNodeWithTag("HomeGraph").assertIsDisplayed()
+            assertEquals(0, fallbacks)
+
+            runOnIdle { input.backCompleted() }
+            waitForIdle()
+            assertEquals(1, fallbacks)
+            onNodeWithTag("HomeGraph").assertIsDisplayed()
+        } finally {
+            runOnIdle { visible.value = false }
+            waitForIdle()
+            runOnIdle {
+                dispatch.navigationEventDispatcher.dispose()
+                owner.viewModelStore.clear()
+            }
+            runBlocking { fixture.close() }
+        }
+    }
+
+    @Test
+    fun tappingTheTopTabTwiceKeepsOneEntry() = runComposeUiTest {
+        val bus = newTestBus()
+        val stack = NavBackStack<NavKey>(Screen.BottomBar.Home)
+        val holder = NavigatorHolder(stack)
+        setContent { NavigationEventBusSetup(holder, bus, bus, {}) }
+        waitForIdle()
+        repeat(2) {
+            runOnIdle { bus.navTo(Screen.BottomBar.AllTrainings) }
+            waitForIdle()
+            assertEquals<NavKey>(Screen.BottomBar.AllTrainings, stack.single())
+        }
+    }
+
+    @Test
+    fun leavingAPlanWithoutSavingPopsWithoutAResult() = runComposeUiTest {
+        val bus = newTestBus()
+        val editor = Screen.PlanEditor.Existing("performed", "exercise", null)
+        val stack = NavBackStack<NavKey>(Screen.BottomBar.Home, editor)
+        val holder = NavigatorHolder(stack)
+        val channel = bus.result(NavResultKey.of(Screen.PlanEditor::class))
+        setContent { NavigationEventBusSetup(holder, bus, bus, {}) }
+        waitForIdle()
+        runOnIdle { bus.popBack() }
+        waitForIdle()
+        assertEquals<NavKey>(Screen.BottomBar.Home, stack.single())
+        assertEquals(null, channel.value)
+    }
+
+    @Test
     fun resultIsPublishedBeforeTheDestinationPops() = runComposeUiTest {
         val bus = newTestBus()
         val stack = NavBackStack<NavKey>(Screen.BottomBar.Home, Screen.ExerciseImage("result"))
@@ -228,6 +309,9 @@ class AppRootIosTest {
         assertTrue(publishedWhileMounted)
         assertEquals(1, stack.size)
         assertEquals("selected-image", bus.result(NavResultKey.of(Screen.ExerciseImage::class)).value)
+        runOnIdle { bus.popBack() }
+        waitForIdle()
+        assertEquals<NavKey>(Screen.BottomBar.Home, stack.single())
     }
 
     @Test

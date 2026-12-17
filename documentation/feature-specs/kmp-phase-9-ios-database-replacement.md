@@ -1,5 +1,7 @@
 # KMP Phase 9 — iOS database replacement and crash recovery
 
+> **Reference and history.** Current requirements live in [ios-replacement](../../openspec/specs/ios-replacement/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Proposed for maintainer review.** Discovery used [`dev@4884a7a1`](https://github.com/stslex/Workeeper/commit/4884a7a16a8d9327f18fb6a03e9197e675a61102), the merge of [Phase 8, PR #366](https://github.com/stslex/Workeeper/pull/366). Implementation starts after this specification lands in `dev` and Ilya gives explicit GO.
 
 ## Outcome and scope
@@ -78,7 +80,7 @@ bash .github/scripts/run_kmp_native.sh simulator
 bash .github/scripts/run_kmp_native.sh device
 ```
 
-Extend the [installed-app runner](../../.github/scripts/run_ios_app.py) and [result reader](../../.github/scripts/ios_app_results.py) for the new crash runs. Its hosted invocation is `python3 .github/scripts/run_ios_app.py` in the provisioned `KMP iOS installed app` job. Run the shared Workeeper scheme with `WORKKEEPER_VERIFY_GRADLE=YES build-for-testing` followed by `test-without-building`. Archive fresh `.xcresult` bundles, journal phase receipts, test identities and process/data assertions. Extend the existing `KMP iOS kit smoke` aggregate to verify archived results against the same SHA/tree as its Native siblings. Test the validator with a missing barrier, reused PID/receipt and wrong source. Keep Gradle responsible for source/dependency ownership. [Verification ownership](kmp-verification-ownership.md)
+Extend the [installed-app runner](../../.github/scripts/run_ios_app.rb) and [result reader](../../.github/scripts/ios_app_results.rb) for the new crash runs. Its hosted invocation is `ruby .github/scripts/run_ios_app.rb` in the provisioned `KMP iOS installed app` job. Run the shared Workeeper scheme with `WORKKEEPER_VERIFY_GRADLE=YES build-for-testing` followed by `test-without-building`. Archive fresh `.xcresult` bundles, journal phase receipts, test identities and process/data assertions. Extend the existing `KMP iOS kit smoke` aggregate to verify archived results against the same SHA/tree as its Native siblings. Test the validator with a missing barrier, reused PID/receipt and wrong source. Keep Gradle responsible for source/dependency ownership. [Verification ownership](kmp-verification-ownership.md)
 
 ```bash
 set -euo pipefail

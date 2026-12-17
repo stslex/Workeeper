@@ -245,6 +245,11 @@ class AllExercisesFeatureSceneIosTest {
             useUnmergedTree = true,
         ).assertIsDisplayed()
         onNode(listTail("AllExercisesPagingRetry"), useUnmergedTree = true).assertIsDisplayed()
+        EXPECTED_ROWS.forEach { (uuid, name, _) ->
+            onNodeWithTag("AllExercisesItemName_$uuid", useUnmergedTree = true)
+                .assertTextEquals(name)
+                .assertIsDisplayed()
+        }
 
         // First run: glyph block, headline, sentence and the one CTA, which dispatches.
         val firstRun = coldOpen.copy(

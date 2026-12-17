@@ -36,6 +36,29 @@ internal class ExerciseDaoTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun `archiving does not release a case insensitive exercise name`() = runTest {
+        val original = ExerciseEntity(
+            name = "Bench Press",
+            type = ExerciseTypeEntity.WEIGHTED,
+            description = null,
+            imagePath = null,
+            archived = false,
+            createdAt = 0L,
+            archivedAt = null,
+            lastAdhocSets = null,
+        )
+        dao.insert(original)
+        dao.archive(original.uuid, archivedAt = 1L)
+        val duplicate = original.copy(uuid = Uuid.random(), name = "BENCH press")
+
+        assertThrows(SQLiteConstraintException::class.java) {
+            kotlinx.coroutines.runBlocking { dao.insert(duplicate) }
+        }
+        assertNull(dao.getById(duplicate.uuid))
+        assertTrue(checkNotNull(dao.getById(original.uuid)).archived)
+    }
+
+    @Test
     fun `insert with case-insensitive duplicate name throws SQLiteConstraintException`() = runTest {
         dao.insert(
             ExerciseEntity(

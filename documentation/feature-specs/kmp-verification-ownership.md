@@ -1,5 +1,7 @@
 # KMP verification ownership
 
+> **Reference and history.** Current requirements live in [kmp-ownership](../../openspec/specs/kmp-ownership/spec.md), [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 The entry policy is from `6422ca7fc7d1d3b73665678ad91be83ba9995593` in PR #363.
 Gradle owns evaluated source, dependency, task and resource contracts; registered Detekt rules
 own supported Kotlin structural contracts; compiled Kotlin/Compose/Native tests own behavior.
@@ -31,7 +33,7 @@ The source locations use predicate names from the entry revision. G is model/inp
 | `check_recovery_launch_boundary` and `check_composition_root` | Late refusal performs zero resolution, exact grant released on disposal/abandonment, navigation callback remains current, decorators and generation state preserve lifecycle behavior | `AppRootIosTest`, `BackStackStateRestorationTest`, `StoreRetentionTest`, `RecoveryLaunchBoundaryTest` and retained Android host cases | Resolve before admission, drop a release path or decorator, restart collection or capture a stale callback | Extract equivalent region helper; equivalent decorator list/order under the observed contracts | K and I for host source hashes |
 | `settings_contract` | Available backup observes all three streams. Unavailable backup avoids backend work, hides all guarded surfaces and preserves ordinary actions. Android launchers, formatters and backup policy stay intact. | Existing availability and Native scene cases, Android device/host tests, model/PSI platform ownership | Enable an unavailable dialog, drop an observer or callback, move Android dependency to common | Lift equivalent guard or adapter helper | G, D, K with I for migration-time source hashes subject to proving covered behavior |
 | `check_apple_host_graph` graph and factory fragments | Production graph borrows database and lifetime, exposes all factories and preserves qualified dispatcher and resource behavior | Existing production Apple graph tests and JVM/Native compilation | Close borrowed database or cancel another lifetime, break a factory or dispatcher binding | Rename an internal binding helper | K |
-| `check_apple_host_graph` installation epoch tokens | Off-main storage, real exclusion readback, malformed/link preservation, exclusive candidate creation/publication, candidate sync before publication and directory sync | `IosInstallEpochSourceTest`, `:app:ios:proveIosInstallEpochRelaunch` and `prove_ios_install_epoch_sync.py` against the real Native executable | Drop exclusion, overwrite incumbent, omit or reorder synchronization, write after sync, or remove exclusive/symlink-safe creation | Extract the candidate-sync helper without changing its operations | K/E. Full unified runs own relaunch. Release and manual iOS UI runs own the syscall observer. |
+| `check_apple_host_graph` installation epoch tokens | Off-main storage, real exclusion readback, malformed/link preservation, exclusive candidate creation/publication, candidate sync before publication and directory sync | `IosInstallEpochSourceTest`, `:app:ios:proveIosInstallEpochRelaunch` and `prove_ios_install_epoch_sync.rb` against the real Native executable | Drop exclusion, overwrite incumbent, omit or reorder synchronization, write after sync, or remove exclusive/symlink-safe creation | Extract the candidate-sync helper without changing its operations | K/E. Full unified runs own relaunch. Release and manual iOS UI runs own the syscall observer. |
 | Test source method lists, oracle row checks and workflow script spelling | Every required identity really executes under its task and module, all results fresh and valid, distinct processes and 21 fresh IOS links | Reviewed identity manifest, verified Gradle model export, shared JUnit oracle, binary platform and relaunch validation | Missing, stale, empty, duplicate, skipped, failed, malformed or wrong-platform evidence | Equivalent workflow syntax with identical task execution and checks | E and I for source/workflow spelling |
 | Both Kotlin/Native cache AWK blocks | Same Kotlin/target cache key and fail-closed ordering before restore, without full Gradle configuration | Shared declarative bootstrap inputs independently checked against evaluated targets | Remove a native target from bootstrap or model, duplicate a policy entry | Declare equivalent Gradle targets through a helper or lambda | G |
 
@@ -130,7 +132,7 @@ complete reviewed identities.
 | Production mutator class/file rename with cross-file canonical alias | `:feature:live-workout:detekt :feature:live-workout:testAndroidHostTest` | 0 / 2; impurity and missing-owner negatives belong to the rule suite | 220 |
 | Exercise camera/gallery/permission/settings event routing | `:app:app:connectedDebugAndroidTest` | 4 / 3 | 758 |
 | Navigation saveable/Store ownership and recovery collection | `:app:app:connectedDebugAndroidTest` | 3 / 5 | 758 |
-| Actual Native epoch open/write/sync/publication ordering | `:app:ios:iosSimulatorArm64Test` and `prove_ios_install_epoch_sync.py` | 9 / 2 | 349 |
+| Actual Native epoch open/write/sync/publication ordering | `:app:ios:iosSimulatorArm64Test` and `prove_ios_install_epoch_sync.rb` | 9 / 2 | 349 |
 | Past Session locale separator | `:feature:past-session:testAndroidHostTest` | 1 / 2 | 196 |
 | Home active/recent and conflict copy | `:feature:home:testAndroidHostTest` | 3 / 2 | 204 |
 | AllExercises footer/delete/archive copy | `:feature:all-exercises:testAndroidHostTest` | 3 / 2 | 175 |
@@ -182,7 +184,7 @@ G=(--rerun-tasks --no-build-cache --no-configuration-cache --console=plain)
 ./gradlew -p build-logic :convention:check -PciVerification=true "${G[@]}"
 ./gradlew :verifyKmpMigrationContracts :exportKmpVerificationModel verifyKmpNativeTargets :verifyKmpNativeRoster -PciVerification=true "${G[@]}"
 ./gradlew :compileKmpIosPrChecks -PciVerification=true "${G[@]}"
-python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+ruby -I.github/scripts -e 'Dir[".github/scripts/test_*.rb"].sort.each { |file| require File.expand_path(file) }'
 ```
 
 The export uses the independently reviewed [Native identity roster](../../gradle/kmp-native-identities.json).
@@ -247,8 +249,8 @@ and installed-app evidence.
     identities and the two-process installation epoch proof, and uploads runtime evidence.
     `with_ios_simulator.sh` owns the simulator's lifetime and deletes it on exit.
 - **Release and manual iOS UI suite.** `ios_ui_tests.yml` owns `:verifyKmpIosDeviceLinks`
-  (21 fresh `IOS` binaries via `vtool`), `prove_ios_install_epoch_sync.py` and
-  `run_ios_app.py` (nine XCTest/XCUITest identities, the recovery sentinel and all five
+  (21 fresh `IOS` binaries via `vtool`), `prove_ios_install_epoch_sync.rb` and
+  `run_ios_app.rb` (nine XCTest/XCUITest identities, the recovery sentinel and all five
   replacement checkpoints). Device linking provides no physical-device execution evidence.
 - **Production orchestration.** `android_deploy_prod.yml` requires both UI workflows on the
   guard SHA even when the unified build is explicitly skipped, unless `skip_ui_tests` is

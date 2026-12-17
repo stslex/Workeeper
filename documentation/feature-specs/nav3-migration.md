@@ -1,5 +1,7 @@
 # Navigation 3 Migration
 
+> **Reference and history.** Current requirements live in [navigation](../../openspec/specs/navigation/spec.md), [navigation-ownership](../../openspec/specs/navigation-ownership/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Arc:** three stages, three PRs, three CC sessions.
 **Module surface:** `:app:app`, `core:ui:navigation`, `core:ui:mvi`, `feature:app-dialogs`.
 **Baseline:** `dev @ 216dfce0` — the tip this document was drafted against. §1.1.5's measurements cite `bcf70b63`, the tip once this spec itself had landed on `dev`; two baselines, one arc, and the drift is the calendar, not an error.

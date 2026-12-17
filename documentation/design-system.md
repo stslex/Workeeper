@@ -1,5 +1,7 @@
 # Design System
 
+> **Implementation guide.** Current requirements live in [design-system](../openspec/specs/design-system/spec.md), [user-feedback](../openspec/specs/user-feedback/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document specifies the v1 design system for Workeeper: tokens
 (color, typography, spacing, shape, motion, elevation), component
 inventory (21 shared components), and the implementation plan for

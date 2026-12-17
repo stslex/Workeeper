@@ -1,5 +1,7 @@
 # Wear release through the Android release pipeline
 
+> **Reference and history.** Current requirements live in [production-delivery](../../openspec/specs/production-delivery/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Status: decisions locked by the owner on 2026-09-28. Implementation is authorized for PR-A, PR-B
 and PR-C (§11). Wear production distribution is out of scope (§12).
 Governs: `fastlane/Fastfile`, `.github/workflows/android_deploy_prod.yml`, the new
@@ -93,7 +95,7 @@ Example: release 1.52.0 with code 53 gives phone `1.52.0 (53)` and watch `1.52.0
 
 ## 6. Bundle identity gate (PR-A)
 
-`.github/scripts/assert_play_bundle.py`: stdlib Python plus a pinned bundletool for the manifest
+`.github/scripts/assert_play_bundle.rb`: Ruby with REXML, unzip and a pinned bundletool for the manifest
 dump, with `--self-test`. Arguments: `--aab <path> --role phone|wear --toml gradle/libs.versions.toml`.
 Every check prints what it read.
 
@@ -156,7 +158,7 @@ Named mutations, each executed RED and then restored GREEN:
 
 ### 7.2 Play steps
 
-Lane `deploy_wear`, plus a stdlib Python decision helper with `--self-test`.
+Lane `deploy_wear`, plus a Ruby decision helper with `--self-test`.
 
 1. Read Play state in a read-only edit that is always deleted, including on error
    (`Supply::Client#begin_edit`, `#tracks`, `#track_version_codes`, `#abort_current_edit`;
@@ -207,13 +209,13 @@ M-B3 code absent → UPLOAD; M-B4 empty track list → FAIL.
 
 - Location: `fastlane/metadata-wear/android/en-US/images/wearScreenshots/`, not the phone tree. A
   rejected image inside the phone edit would fail the phone release (F10).
-- Capture from a 240dp API 36 round AVD created by `prepare_avd.py` in an isolated AVD home
+- Capture from a 240dp API 36 round AVD created by `prepare_avd.rb` in an isolated AVD home
   (480×480 px), using the store-flavored debug build driven by the existing synthetic acceptance
   scenarios. At least: the active controller, one editor or completion state, and the Tile.
-  Synthetic data only; `documentation/personal_data_gate.py` must pass.
+  Synthetic data only; `./gradlew -p lint-rules/project-checks personalDataGate` must pass.
 - Files: RGB PNG without alpha, square, at least 384 px, no frames or overlays, named
   `1_en-US.png`, `2_en-US.png` and so on.
-- Validator `.github/scripts/assert_store_screenshots.py` (stdlib, reads the PNG IHDR) with
+- Validator `.github/scripts/assert_store_screenshots.rb` (stdlib, reads the PNG IHDR) with
   `--self-test`. Pull-request CI runs it over the directory and prints the file count; zero files
   fails.
 - Named mutations: M-B5 383×383 → RED; M-B6 non-square → RED; M-B7 colour type 6 (RGBA) → RED;
@@ -244,7 +246,7 @@ Three-way rule:
   commit.
 - Override: `allow_listing_overwrite: true` turns DRIFT into a logged warning. It is never the
   default. Reader errors always fail.
-- Decision logic is stdlib Python with `--self-test`. Ruby only reads Play state into JSON.
+- Ruby compares the listing against the Git baseline and the JSON from `play_state.rb`. Run `ruby .github/scripts/listing_drift.rb --self-test` to verify the decision paths.
 - Phone: the check runs in the `deploy` job after the bundle gate and before the upload.
 
 First run (1.52.0): base is `release-v.1.51.0`, which has no Wear metadata. If screenshots were

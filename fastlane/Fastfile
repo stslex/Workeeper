@@ -16,54 +16,54 @@ PHONE_METADATA = File.join(REPO_ROOT, "fastlane/metadata/android")
 # reference names the Wear internal track `wear:qa`; practitioners report `wear:internal`. A wrong id
 # FAILs before any upload and the lane prints every track id Play returned; correct it from that
 # list. WEAR_TRACK_OVERRIDE is the recovery dispatch's one-run correction (release-flow.md §8.7).
-# Either way wear_track_decision.py FAILs any id that is not a non-public `wear:` track.
+# Either way wear_track_decision.rb FAILs any id that is not a non-public `wear:` track.
 WEAR_TRACK = ENV.fetch("WEAR_TRACK_OVERRIDE", "").strip.then { |id| id.empty? ? "wear:internal" : id }
 
 # The bundle identity gate (wear-release-pipeline.md §6). `sh` raises on a non-zero exit, so a
 # wrong bundle stops the lane before anything talks to Play.
 def assert_play_bundle(aab:, role:)
   sh(
-    "python3", File.join(REPO_ROOT, ".github/scripts/assert_play_bundle.py"),
+    RbConfig.ruby, File.join(REPO_ROOT, ".github/scripts/assert_play_bundle.rb"),
     "--aab", aab, "--role", role, "--toml", File.join(REPO_ROOT, "gradle/libs.versions.toml")
   )
 end
 
-# FAIL, SKIP or UPLOAD for the Wear bundle (§7.2 step 2), decided by the Python helper from the
+# FAIL, SKIP or UPLOAD for the Wear bundle (§7.2 step 2), decided by the Ruby helper from the
 # state the read-only edit returned. FAIL exits non-zero, so `sh` raises and nothing is uploaded.
 def wear_track_decision(state)
   path = File.join(REPO_ROOT, "build/wear-release/play-tracks.json")
   FileUtils.mkdir_p(File.dirname(path))
   File.write(path, JSON.pretty_generate(state))
   output = sh(
-    "python3", File.join(REPO_ROOT, ".github/scripts/wear_track_decision.py"),
+    RbConfig.ruby, File.join(REPO_ROOT, ".github/scripts/wear_track_decision.rb"),
     "--state", path, "--track", WEAR_TRACK, "--toml", File.join(REPO_ROOT, "gradle/libs.versions.toml")
   )
   decision = output.lines.map(&:strip).grep(/\ADECISION /).last.to_s.delete_prefix("DECISION ")
-  UI.user_error!("wear_track_decision.py printed no decision: #{output}") unless %w[UPLOAD SKIP].include?(decision)
+  UI.user_error!("wear_track_decision.rb printed no decision: #{output}") unless %w[UPLOAD SKIP].include?(decision)
   decision
 end
 
-# The listing drift guard (wear-release-pipeline.md §8), before any upload. listing_drift.py plans the
-# compared items, play_state.rb reads them in a read-only edit, listing_drift.py decides. A DRIFT
+# The listing drift guard (wear-release-pipeline.md §8), before any upload. listing_drift.rb plans the
+# compared items, play_state.rb reads them in a read-only edit, listing_drift.rb decides. A DRIFT
 # stops the lane unless ALLOW_LISTING_OVERWRITE is "true"; either way Play's state of the drifted
 # items lands in build/listing-drift/<role>, laid out like the metadata tree.
 def assert_no_listing_drift(role:)
-  script = File.join(REPO_ROOT, ".github/scripts/listing_drift.py")
+  script = File.join(REPO_ROOT, ".github/scripts/listing_drift.rb")
   out = File.join(REPO_ROOT, "build/listing-drift", role)
   FileUtils.rm_rf(out)
   FileUtils.mkdir_p(out)
   plan_path = File.join(out, "plan.json")
   remote_path = File.join(out, "remote.json")
-  sh("python3", script, "plan", "--role", role, "--plan-out", plan_path)
+  sh(RbConfig.ruby, script, "plan", "--role", role, "--plan-out", plan_path)
   plan = JSON.parse(File.read(plan_path))
   remote = PlayState.read_only(json_key: PLAY_JSON_KEY, package_name: PACKAGE_NAME) do |client|
     PlayState.listing(client, plan)
   end
   File.write(remote_path, JSON.pretty_generate(remote))
-  command = ["python3", script, "decide", "--role", role, "--plan", plan_path, "--remote", remote_path, "--out", out]
+  command = [RbConfig.ruby, script, "decide", "--role", role, "--plan", plan_path, "--remote", remote_path, "--out", out]
   command << "--allow-overwrite" if ENV["ALLOW_LISTING_OVERWRITE"] == "true"
   status = sh(*command) { |process, _output, _command| process.exitstatus }
-  UI.user_error!("listing_drift.py could not decide (exit #{status}); nothing was uploaded") unless [0, 1].include?(status)
+  UI.user_error!("listing_drift.rb could not decide (exit #{status}); nothing was uploaded") unless [0, 1].include?(status)
   fetch_path = File.join(out, "fetch.json")
   if File.exist?(fetch_path)
     fetched = PlayState.download(JSON.parse(File.read(fetch_path)), into: out)

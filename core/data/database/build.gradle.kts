@@ -1,4 +1,7 @@
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
+import java.security.MessageDigest
+import java.util.HexFormat
 
 plugins {
     // GUARD: kmpLibrary MUST precede roomLibrary — the Room convention branches on the base
@@ -42,16 +45,51 @@ kotlin {
 }
 
 val generatedIosSchemas = layout.buildDirectory.dir("generated/iosTest/schemas")
-val generateIosSchemaFixtures by tasks.registering(Exec::class) {
-    val generator = layout.projectDirectory.file("src/iosTest/generate_schemas.py")
-    inputs.file(generator)
-    inputs.files((5..6).map { version ->
+val generateIosSchemaFixtures by tasks.registering {
+    val schemas = (5..6).map { version ->
         layout.projectDirectory.file(
             "schemas/io.github.stslex.workeeper.core.data.database.AppDatabase/$version.json",
         )
-    })
-    outputs.dir(generatedIosSchemas)
-    commandLine("python3", generator.asFile, "--output", generatedIosSchemas.get().asFile)
+    }
+    inputs.files(schemas).withPathSensitivity(PathSensitivity.NAME_ONLY)
+    val target = generatedIosSchemas.map { it.file("IosHistoricalSchemas.kt") }
+    outputs.file(target)
+    doLast {
+        val exports = mutableListOf<String>()
+        val blobs = mutableListOf<String>()
+        val identities = mutableListOf<String>()
+        for (schema in schemas) {
+            val version = schema.asFile.nameWithoutExtension.toInt()
+            val bytes = schema.asFile.readBytes()
+            val raw = bytes.decodeToString(throwOnInvalidSequence = true)
+            require("\"\"\"" !in raw)
+            val literal = raw.replace("$", "\${'$'}")
+            val digest = MessageDigest.getInstance("SHA-1")
+            digest.update("blob ${bytes.size}\u0000".toByteArray())
+            val blob = HexFormat.of().formatHex(digest.digest(bytes))
+            val database = (JsonSlurper().parseText(raw) as Map<*, *>)["database"] as Map<*, *>
+            val identity = database["identityHash"] as String
+            require(identity.matches(Regex("[0-9a-f]{32}")))
+            exports += "        $version to \"\"\"$literal\"\"\","
+            blobs += "        $version to \"$blob\","
+            identities += "        $version to \"$identity\","
+            logger.lifecycle("Native schema fixture v$version: blob=$blob identity=$identity")
+        }
+        val output = target.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(buildString {
+            appendLine("// Generated from tracked schemas by generateIosSchemaFixtures.")
+            appendLine("package io.github.stslex.workeeper.core.data.database")
+            appendLine()
+            appendLine("internal object IosHistoricalSchemas {")
+            for ((name, rows) in listOf("exports" to exports, "blobs" to blobs, "identities" to identities)) {
+                appendLine("    val $name = mapOf(")
+                rows.forEach { appendLine(it) }
+                appendLine("    )")
+            }
+            appendLine("}")
+        })
+    }
 }
 kotlin.sourceSets.named("iosTest") {
     kotlin.srcDir(generatedIosSchemas)

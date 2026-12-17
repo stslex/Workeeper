@@ -1,5 +1,7 @@
 # KMP Phase 7.12 — feature:home becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [home-dashboard](../../openspec/specs/home-dashboard/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 894f2ec6be8cdd17dbb075b13bb9b9c3ff6bc2be (2026-10-17, merge of #337,

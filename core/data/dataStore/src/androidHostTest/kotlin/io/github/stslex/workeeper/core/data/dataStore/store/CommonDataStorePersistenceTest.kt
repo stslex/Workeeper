@@ -21,6 +21,7 @@ import okio.Path
 import okio.Path.Companion.toOkioPath
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -99,11 +100,13 @@ internal class CommonDataStorePersistenceTest {
     fun `the start card mode survives process death`() = runTest {
         val firstLife = newGeneration()
         firstLife.setHomeStartCardMode("FORGOTTEN_TRAINING")
+        firstLife.setThemePreference("DARK")
         killGeneration()
 
         val secondLife = newGeneration()
 
         assertEquals("FORGOTTEN_TRAINING", secondLife.homeStartCardMode.first())
+        assertEquals("DARK", secondLife.themePreference.first())
     }
 
     @Test
@@ -111,6 +114,20 @@ internal class CommonDataStorePersistenceTest {
         val firstLife = newGeneration()
 
         assertEquals("WEEK", firstLife.homeStartCardMode.first())
+        assertEquals("SYSTEM", firstLife.themePreference.first())
+        assertNull(firstLife.homeSelectedStartDate.first())
+        assertNull(firstLife.homeSelectedEndDate.first())
+    }
+
+    @Test
+    fun `an end date alone leaves the start date absent after reopening`() = runTest {
+        val end = 1_700_000_000_000L
+        newGeneration().setHomeSelectedEndDate(end)
+        killGeneration()
+
+        val reopened = newGeneration()
+        assertEquals(end, reopened.homeSelectedEndDate.first())
+        assertNull(reopened.homeSelectedStartDate.first())
     }
 
     @Test

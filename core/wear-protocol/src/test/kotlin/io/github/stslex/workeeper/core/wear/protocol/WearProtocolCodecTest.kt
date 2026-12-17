@@ -113,7 +113,10 @@ class WearProtocolCodecTest {
     @Test
     fun `complete routing turns only numeric token corruption into correlated rejection`() {
         val valid = WearProtocolCodec.encode(ProtocolFixtures.command()).decodeToString()
+        val missingWeight = valid.replace("\"weightHundredthsKg\":10000,", "")
+        assertTrue("weightHundredthsKg" !in missingWeight)
         listOf(
+            missingWeight,
             valid.replace("\"reps\":8", "\"reps\":1.5"),
             valid.replace("\"reps\":8", "\"reps\":\"8\""),
             valid.replace("\"reps\":8", "\"reps\":2147483648"),

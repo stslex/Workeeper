@@ -86,6 +86,27 @@ class KmpNativeTargetsTest {
     }
 
     @Test
+    fun composeWithoutPaparazziNeedsOnlyTheStandardAliases() {
+        val result = runner(
+            plugins = """
+                alias(libs.plugins.composeCompiler) apply false
+                id("workeeper.kmp.composeLibrary")
+            """.trimIndent(),
+            configuration = """
+                afterEvaluate {
+                    check(plugins.hasPlugin("org.jetbrains.compose"))
+                    check(!plugins.hasPlugin("app.cash.paparazzi"))
+                    check("verifyPaparazziDebug" !in tasks.names)
+                    check("recordPaparazziDebug" !in tasks.names)
+                }
+            """.trimIndent(),
+            task = "verifyKmpSourceOwnership",
+            sources = listOf("src/commonMain/kotlin/Sample.kt"),
+        ).build()
+        assertExecuted(result, TaskOutcome.SUCCESS, "verifyKmpSourceOwnership")
+    }
+
+    @Test
     fun existingAliasWithoutItsTestDependencyFails() {
         val result = runner(
             configuration = """tasks.named("testDebugUnitTest") { setDependsOn(emptyList<Any>()) }""",
@@ -283,6 +304,48 @@ class KmpNativeTargetsTest {
     }
 
     @Test
+    fun detektRequiresExplicitCorrectionToRewriteSources() {
+        setupFixture()
+        fixture.resolve("build.gradle.kts").writeText(
+            """
+            plugins {
+                id("java-library")
+                id("workeeper.lint.convention")
+            }
+            """.trimIndent(),
+        )
+        File(System.getProperty("workeeper.repository"), "gradle/gradle-daemon-jvm.properties")
+            .copyTo(fixture.resolve("gradle/gradle-daemon-jvm.properties"))
+        fixture.resolve("lint-rules/build.gradle.kts").writeText("""plugins { id("java-library") }""")
+        fixture.resolve("lint-rules/detekt.yml").writeText(
+            """
+            formatting:
+              active: true
+              autoCorrect: true
+              SpacingAroundOperators:
+                active: true
+                autoCorrect: true
+            """.trimIndent(),
+        )
+        fixture.resolve("lint-rules/detekt-baseline.xml").writeText(
+            "<SmellBaseline><ManuallySuppressedIssues/><CurrentIssues/></SmellBaseline>",
+        )
+        val source = fixture.resolve("src/main/kotlin/fixture/Sum.kt")
+        source.parentFile.mkdirs()
+        val original = "package fixture\n\nfun sum(a: Int, b: Int) = a+b\n"
+        source.writeText(original)
+        val report = gradle("detekt").buildAndFail()
+        assertExecuted(report, TaskOutcome.FAILED, "detekt")
+        assertTrue(report.output.contains("SpacingAroundOperators"), report.output)
+        assertEquals(original, source.readText())
+
+        val correction = gradle("detekt", "--auto-correct").run()
+        assertTrue(correction.task(":detekt")?.outcome in setOf(TaskOutcome.SUCCESS, TaskOutcome.FAILED))
+        assertEquals(original.replace("a+b", "a + b"), source.readText())
+        assertExecuted(gradle("detekt").build(), TaskOutcome.SUCCESS, "detekt")
+    }
+
+    @Test
     fun androidLibraryFactoryGateIncludesCustomProductionRoot() {
         setupFixture()
         fixture.resolve("build.gradle.kts").writeText(
@@ -334,6 +397,7 @@ class KmpNativeTargetsTest {
         configuration: String,
         task: String = "verifyKmpNativeTargets",
         sources: List<String> = emptyList(),
+        plugins: String = """id("workeeper.kmp.library")""",
     ): GradleRunner {
         val gradleDir = setupFixture()
         gradleDir.resolve("kmp-migration-source-sets.json").writeText("""{"": ["commonMain"]}""")
@@ -356,7 +420,7 @@ class KmpNativeTargetsTest {
         fixture.resolve("build.gradle.kts").writeText(
             """
             plugins {
-                id("workeeper.kmp.library")
+                $plugins
             }
 
             $configuration

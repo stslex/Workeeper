@@ -30,8 +30,8 @@ locally with Room.
 - Modular structure: `app/`, `core/*`, `feature/*`, `build-logic/`, `lint-rules/`.
 - MVI with State / Action / Event / Handler — see
   [documentation/architecture.md](documentation/architecture.md).
-- Hilt dependency injection with `@HiltViewModel` + assisted factories per feature.
-- Room database with exported schemas under `core/database/schemas/`.
+- Metro dependency injection with feature graph extensions and entry-owned Stores.
+- Room database with exported schemas under `core/data/database/schemas/`.
 - Compose Material 3 UI with shared element transitions across the navigation graph.
 - Custom Detekt rules that enforce the MVI contract — see
   [documentation/lint-rules.md](documentation/lint-rules.md).
@@ -66,12 +66,16 @@ cd Workeeper
 ./gradlew detekt lintDebug
 ```
 
-UI tests live under each module's `src/androidTest/...` and are categorized with `@Smoke` /
-`@Regression`. Run them locally with `./gradlew connectedDebugAndroidTest`. They are optional
-in CI; see [documentation/testing.md](documentation/testing.md) and
+UI tests live in `androidTest` or `androidDeviceTest` and are categorized with `@Smoke` /
+`@Regression`. Run them locally with `./gradlew connectedDebugAndroidTest`. PRs omit device UI
+execution. Release and manual workflows run dedicated suites, as described in
+[documentation/testing.md](documentation/testing.md) and
 [documentation/ci-cd.md](documentation/ci-cd.md).
 
 ## Documentation
+
+Start with [current requirements and scenarios](openspec/coverage.md).
+Use [the OpenSpec workflow](openspec/README.md) to plan behavior changes.
 
 | Topic | Where |
 |---|---|

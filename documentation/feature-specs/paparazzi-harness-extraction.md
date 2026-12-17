@@ -1,5 +1,7 @@
 # Paparazzi harness extraction — core:ui:kit testFixtures → core:ui:golden-harness
 
+> **Reference and history.** Current requirements live in [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Decision record for the §7 parallel track de-risking KMP Phase 7. Independent of the
 Phase 3 core collapse; its PR targets `dev` in parallel.
 

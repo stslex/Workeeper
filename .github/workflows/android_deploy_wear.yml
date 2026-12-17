@@ -203,14 +203,13 @@ jobs:
               exit 1
             fi
           done
-          python3 - play_config.json app/store/google-services.json <<'EOF'
-          import json, sys
-          for path in sys.argv[1:]:
-              with open(path, encoding="utf-8") as handle:
-                  if not json.load(handle):
-                      sys.exit(f"::error::{path} is empty JSON")
-              print(f"{path}: valid JSON")
-          EOF
+          for file in play_config.json app/store/google-services.json; do
+            if ! jq -e 'type == "object" and length > 0' "$file" >/dev/null 2>&1; then
+              echo "::error::$file must contain a nonempty JSON object"
+              exit 1
+            fi
+            echo "$file: valid JSON"
+          done
 
       - name: Use CI-optimized Gradle properties
         run: cp .github/properties/gradle-ci.properties gradle.properties
@@ -242,7 +241,7 @@ jobs:
           # One name per attempt: upload-artifact@v4 fails on a name the run already holds, and a
           # "Re-run failed jobs" attempt keeps the earlier attempt's artifacts.
           name: listing-drift-wear-attempt-${{ github.run_attempt }}
-          # The role directory itself, so the artifact root is what `listing_drift.py adopt --out` reads.
+          # The role directory itself, so the artifact root is what `listing_drift.rb adopt --out` reads.
           path: build/listing-drift/wear/
           if-no-files-found: ignore
           retention-days: 30

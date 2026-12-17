@@ -1,5 +1,7 @@
 # Wear controller visual redesign — phase 1a
 
+> **Reference and history.** Current requirements live in [wear-controller](../../openspec/specs/wear-controller/spec.md), [wear-surfaces](../../openspec/specs/wear-surfaces/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Status: PR-D compact controller implemented with **executed host geometry, accessibility
 and negative-control evidence**. The initial redesign landed in PR #284 and PR-A in
 PR #285 (`dev` merge `20215640`); their observations remain historical evidence for

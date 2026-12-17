@@ -1,5 +1,7 @@
 # Wear OS Phase 2 — exercise list, any set, skip and return (protocol v2)
 
+> **Reference and history.** Current requirements live in [wear-protocol](../../openspec/specs/wear-protocol/spec.md), [wear-controller](../../openspec/specs/wear-controller/spec.md), [wear-mutations](../../openspec/specs/wear-mutations/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** approved by the owner on 2026-10-11, ready for implementation. Written 2026-10-04 and
 re-verified on 2026-10-10; §2 says which decisions were locked before it and which it proposed.
 

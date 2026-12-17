@@ -31,10 +31,26 @@ internal class WatchTransportPhoneChangeTest {
     fun `an O6 while interactive and idle starts one handshake`() = runTest {
         val h = connected(this)
 
+        val original = h.owner.snapshot.value.workout.display
+        val gate = CompletableDeferred<Unit>()
+        h.link.gate = gate
+        h.link.answer = phoneAnswers(snapshot = { ReducerTestFixtures.active(revision = 2, leaseGeneration = 2) })
         h.runtime.onPhoneChanged()
         runCurrent()
 
         assertEquals(2, h.link.handshakes.size)
+        assertEquals(original, h.owner.snapshot.value.workout.display)
+        assertEquals(LocalMutationAuthority.Retired, h.owner.snapshot.value.workout.authority)
+        h.runtime.onAction(ControllerAction.CompleteSet)
+        runCurrent()
+        assertTrue(h.link.commands.isEmpty())
+        assertEquals(original, h.owner.snapshot.value.workout.display)
+
+        h.link.gate = null
+        gate.complete(Unit)
+        runCurrent()
+        assertInstanceOf(LocalMutationAuthority.Available::class.java, h.owner.snapshot.value.workout.authority)
+        assertTrue(original != h.owner.snapshot.value.workout.display)
     }
 
     @Test

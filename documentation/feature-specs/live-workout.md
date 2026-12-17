@@ -1,5 +1,7 @@
 # Feature spec — Live workout (Stage 5.4)
 
+> **Reference and history.** Current requirements live in [live-workout](../../openspec/specs/live-workout/spec.md), [set-tracking](../../openspec/specs/set-tracking/spec.md), [workout-completion](../../openspec/specs/workout-completion/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage 5.4 (PR #63). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 This is the Stage 5.4 feature spec — the fourth v1 feature implementation, after Settings + Archive (5.1), Exercises (5.2), Trainings (5.3). It builds on:

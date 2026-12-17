@@ -1,5 +1,7 @@
 # Performance metrics
 
+> **Implementation guide.** Current requirements live in [performance-traces](../openspec/specs/performance-traces/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document is the canonical reference for the Firebase Performance Monitoring integration:
 how the three pipelines fit together, what they emit, where to read them in the Firebase
 console, and the obligations a feature author must meet to keep the metrics correct.

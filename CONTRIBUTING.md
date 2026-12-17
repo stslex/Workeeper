@@ -6,6 +6,11 @@ expectations, the commit and PR conventions, and the release workflow.
 
 ## Before you start
 
+Find the relevant [OpenSpec contracts](openspec/coverage.md) and follow the
+[change workflow](openspec/README.md) when behavior changes. Keep implementation
+guides and operating procedures in documentation. Run
+`node .github/scripts/check_openspec.mjs` from the repository root with OpenSpec 2.4.1.
+
 - Read the [Code of Conduct](CODE_OF_CONDUCT.md). Participation in this project is governed by it.
 - Skim [documentation/architecture.md](documentation/architecture.md) so you know the MVI
   contract and module boundaries you'll be working with.
@@ -21,6 +26,8 @@ Tools required:
 - JDK 21 (set both for the IDE and the Gradle JVM).
 - Android SDK with Build Tools matching the pinned `compileSdk` in
   `gradle/libs.versions.toml`.
+- Ruby 3.3 with Minitest and REXML for workflow tests, Wear acceptance and Fastlane.
+- Node.js 22 and OpenSpec 2.4.1 for contract checks.
 
 Per-variant Firebase configs at `app/dev/google-services.json` and
 `app/store/google-services.json` and a `keystore.properties` at the repo root are required for
@@ -60,19 +67,17 @@ check applies — `.github/workflows/mockup_gate.yml` runs it on your PR:
 # most work — but the branch below you if your PR is stacked, and substituting `dev` there
 # reports the parent PR's token changes as yours.
 PR_BASE=dev
-python3 documentation/mockups/shell_gate.py --base "$(git merge-base "origin/$PR_BASE" HEAD)" -v
+ruby documentation/mockups/shell_gate.rb --base "$(git merge-base "origin/$PR_BASE" HEAD)" -v
 ```
 
-It needs Python 3.12+ and a headless Chromium on `PATH`. A change to a `:root` token must be
+It needs Ruby with JSON and Open3 and a headless Chromium on `PATH`. A change to a `:root` token must be
 declared on the commit that makes it, with an `Allow-root-change: rust, meta` trailer naming exactly
 the tokens that changed; the gate fails if the declaration and the diff disagree in either
 direction. See [documentation/ci-cd.md](documentation/ci-cd.md#mockup-appearance-gate).
 
-If detekt produces formatting findings, run `./gradlew detekt --auto-correct` to fix them
-in-place. The pre-commit hook at `.githooks/pre-commit` is currently disabled (returns early
-without running checks) — see
-[documentation/lint-rules.md](documentation/lint-rules.md#pre-commit-hook). Until that
-changes, treat the local Gradle commands as the gate.
+If detekt produces formatting findings, run `./gradlew detekt --auto-correct --no-configuration-cache` to fix them
+in place. The [pre-commit hook](documentation/lint-rules.md#pre-commit-hook) runs Detekt
+for staged Kotlin additions, copies, modifications and renames. Run Android Lint separately.
 
 UI tests are not required for every PR. Run them locally when you touch Compose code:
 

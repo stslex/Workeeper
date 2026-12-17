@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.stslex.workeeper.core.data.database.session
 
+import android.database.sqlite.SQLiteConstraintException
 import io.github.stslex.workeeper.core.data.database.BaseDatabaseTest
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseEntity
 import io.github.stslex.workeeper.core.data.database.exercise.ExerciseTypeEntity
 import io.github.stslex.workeeper.core.data.database.session.model.SetEntity
 import io.github.stslex.workeeper.core.data.database.session.model.SetTypeEntity
 import io.github.stslex.workeeper.core.data.database.training.TrainingEntity
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -36,6 +39,31 @@ internal class SetDaoTest : BaseDatabaseTest() {
     @AfterEach
     fun teardown() {
         clearDb()
+    }
+
+    @Test
+    fun `a performed reference prevents direct exercise deletion`() = runTest {
+        val performed = seedPerformed()
+        val reference = performedExerciseDao.getAll().single()
+        assertEquals(performed, reference.uuid)
+        val exercise = checkNotNull(exerciseDao.getById(reference.exerciseUuid))
+
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking { exerciseDao.permanentDelete(exercise.uuid) }
+        }
+        assertEquals(exercise, exerciseDao.getById(exercise.uuid))
+        assertEquals(listOf(reference), performedExerciseDao.getAll())
+    }
+
+    @Test
+    fun `a second insert at the same set position replaces the previous row`() = runTest {
+        val performed = seedPerformed()
+        seedSet(performed, position = 0, weight = 80.0)
+        seedSet(performed, position = 0, weight = 95.0)
+
+        val row = setDao.getByPerformedExercise(performed).single()
+        assertEquals(0, row.position)
+        assertEquals(95.0, row.weight)
     }
 
     @Test

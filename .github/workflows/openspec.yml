@@ -1,0 +1,25 @@
+name: OpenSpec
+
+on:
+  pull_request:
+  push:
+    branches: [dev, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g @fission-ai/openspec@2.4.1
+      - run: node --test .github/scripts/test_check_openspec.mjs
+      - run: node .github/scripts/check_openspec.mjs

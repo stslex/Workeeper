@@ -131,9 +131,8 @@ tasks.register<Exec>("verifyEmulatorAcceptanceRunner") {
     group = "verification"
     description = "Check the external Wear emulator evidence parser and result inventory."
     workingDir(rootDir)
-    environment("PYTHONDONTWRITEBYTECODE", "1")
     commandLine(
-        "python3", "documentation/wear-emulator-acceptance/run_parser_tests.py",
+        "ruby", "documentation/wear-emulator-acceptance/run_parser_tests.rb",
         "--output", layout.buildDirectory.file(
             "test-results/verifyEmulatorAcceptanceRunner/TEST-WearAcceptanceParser.xml",
         ).get().asFile.absolutePath,
