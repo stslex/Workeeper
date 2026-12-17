@@ -1,5 +1,7 @@
 # KMP Phase 7.6 — `feature:image-viewer` becomes the first shared feature entry
 
+> **Reference and history.** Current requirements live in [image-viewer](../../openspec/specs/image-viewer/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — PR #269 merged
 
 **Completion:** PR #269 merged into `dev` as

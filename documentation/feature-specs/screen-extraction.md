@@ -1,5 +1,7 @@
 # v3 — Screen Specification, extracted from the mockups
 
+> **Reference and history.** Current requirements live in [screen-state](../../openspec/specs/screen-state/spec.md), [design-system](../../openspec/specs/design-system/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** investigation output. No code was written, no branch created, no build run.
 **Method:** both mockups read in full (style + markup + script), the spec read for tokens/scale/
 thresholds, and the current Compose implementation read to fill every "code does" column.

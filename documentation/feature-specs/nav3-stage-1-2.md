@@ -1,5 +1,7 @@
 # Stage 1.2 — API contracts (still Nav2 underneath)
 
+> **Reference and history.** Current requirements live in [navigation](../../openspec/specs/navigation/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Arc:** Navigation 3 migration, stage 2 of 3. One PR, one CC session.
 **Branch:** `feature/nav-api-contracts`, cut from `dev` after #221 merges.
 **Predecessor:** stage 1.1 (#221) — the behavioural oracle.

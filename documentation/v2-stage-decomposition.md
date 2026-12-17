@@ -1,5 +1,7 @@
 # Workeeper v2 — Stage decomposition
 
+> **Reference and history.** Current requirements live in [workout-start](../openspec/specs/workout-start/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document captures the staged plan for the v2 release cycle. Stages are
 ordered by dependency graph: foundational changes first, features that
 generate data before features that surface it, tech debt ratchet last.

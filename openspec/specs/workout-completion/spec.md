@@ -29,6 +29,16 @@ A successful finish SHALL save the finish time, any supplied name, plan changes 
 - **WHEN** the finish transaction fails
 - **THEN** partial changes roll back and the user sees failure
 
+#### Scenario: Reusable training
+
+- **WHEN** a Quick Start or Track Now session finishes successfully
+- **THEN** the ad hoc training becomes a reusable template in the same transaction
+
+#### Scenario: Failed graduation
+
+- **WHEN** a write fails during graduation
+- **THEN** the session remains active and the training retains its temporary status
+
 #### Scenario: Concurrent disappearance
 
 - **WHEN** the target session no longer exists

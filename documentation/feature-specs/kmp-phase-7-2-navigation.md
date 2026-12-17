@@ -1,5 +1,7 @@
 # KMP Phase 7.2 — `core:ui:navigation` becomes the shared native navigation contract
 
+> **Reference and history.** Current requirements live in [navigation](../../openspec/specs/navigation/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — PR #259 merged into `dev` on 2026-08-27; the implementation verification
 record remains in §18
 

@@ -1,5 +1,7 @@
 # Feature spec — Exercises
 
+> **Reference and history.** Current requirements live in [exercise-library](../../openspec/specs/exercise-library/spec.md), [exercise-editor](../../openspec/specs/exercise-editor/spec.md), [tags](../../openspec/specs/tags/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage 5.2 (PR #59). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 This is the Stage 5.2 feature spec — second v1 feature implementation

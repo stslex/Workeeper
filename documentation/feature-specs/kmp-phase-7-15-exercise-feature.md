@@ -1,5 +1,7 @@
 # KMP Phase 7.15 — feature:exercise. Part A: the media seams (PR-M)
 
+> **Reference and history.** Current requirements live in [exercise-editor](../../openspec/specs/exercise-editor/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — Part A by PR #341, Part B by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 63d511dee5829e5c7b1338aa69c9dc56123f055e (2026-10-20, the merge of

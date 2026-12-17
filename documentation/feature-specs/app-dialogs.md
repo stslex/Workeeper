@@ -1,5 +1,7 @@
 # Feature spec — App Dialogs
 
+> **Reference and history.** Current requirements live in [app-dialogs](../../openspec/specs/app-dialogs/spec.md), [restore-recovery](../../openspec/specs/restore-recovery/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Implemented as a layered MVI feature (data / domain / presentation)
 mounted at the App root as a sibling of `NavHost`. The catalog backs the
 backup-recovery work (see [backup-recovery.md](backup-recovery.md)); future

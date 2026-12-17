@@ -1,5 +1,7 @@
 # Data needs
 
+> **Implementation guide.** Current requirements live in [workout-data](../openspec/specs/workout-data/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document is the synthesis of what the v1 feature set requires
 from the data layer: which entities exist, which queries each screen
 issues, which indexes are mandatory, and which denormalizations save

@@ -1,5 +1,7 @@
 # KMP Phase 7.1 — `core:ui:kit` becomes the shared CMP foundation
 
+> **Reference and history.** Current requirements live in [design-system](../../openspec/specs/design-system/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — PR #256 merged; required ruleset gate closed post-merge on 2026-08-27  
 **Target branch:** `dev`  
 **Code baseline:** `0638fc7402627bbc78c5ce7a8a2a7c858f23fe24` (PR #252 merge)  

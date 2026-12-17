@@ -1,5 +1,7 @@
 # KMP Phase 7.18 — shared Settings with deferred iOS backup
 
+> **Reference and history.** Current requirements live in [settings](../../openspec/specs/settings/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** IMPLEMENTED — local exit evidence and separate review accepted; PR CI tracked in #349.
 
 **Discovery base:** `dev` at `179e1c7df95e40912f0fb6c7eea8a3142b1c8b8a`

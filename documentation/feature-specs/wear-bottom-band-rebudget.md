@@ -1,5 +1,7 @@
 # Wear controller — bottom-band rebudget (PR-A)
 
+> **Reference and history.** Current requirements live in [wear-controller](../../openspec/specs/wear-controller/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Status: implemented by [PR #285](https://github.com/stslex/Workeeper/pull/285), merged
 into `dev` as `20215640`. The original comparison baseline was `254e075f`.
 Decision: **C4L** — move the unavailability word into the disabled `EdgeButton`, omit

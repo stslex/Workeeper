@@ -1,5 +1,7 @@
 # KMP Phase 7.10 — feature:all-exercises becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [exercise-library](../../openspec/specs/exercise-library/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 16c41a0cdb56ccc19b2b27227dc63bb53effc701 (2026-10-12, merge of #329, PR-R).

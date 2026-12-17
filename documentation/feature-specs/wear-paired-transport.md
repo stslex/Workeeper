@@ -1,5 +1,7 @@
 # Wear OS paired transport — Phase 1 increment 5a
 
+> **Reference and history.** Current requirements live in [wear-protocol](../../openspec/specs/wear-protocol/spec.md), [wear-sync](../../openspec/specs/wear-sync/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** approved by the owner on 2026-09-29, ready for implementation.
 
 **Amended on 2026-09-30** by owner decision after the PR-P review: store listing line 15 (D8, F19,

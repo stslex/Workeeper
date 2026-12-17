@@ -1,5 +1,7 @@
 # Wear ambient presentation increment
 
+> **Reference and history.** Current requirements live in [wear-surfaces](../../openspec/specs/wear-surfaces/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** ambient source has executed host acceptance evidence: the 128-cell matrix,
 24 named negative controls, restored focused gates and repository gates described below.
 This remains the ambient-only PR. Runtime/ongoing integration and physical always-on

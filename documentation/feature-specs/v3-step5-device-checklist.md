@@ -1,5 +1,7 @@
 # v3 step 5 — device checklist
 
+> **Reference and history.** Current requirements live in [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 > **SUPERSEDED** by [v3-device-regression.md](v3-device-regression.md) — the consolidated
 > one-pass regression covering #177–#191. Do not execute this file; it is kept for the
 > record of what step 5 owed.

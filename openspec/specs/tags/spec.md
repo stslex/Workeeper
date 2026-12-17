@@ -20,6 +20,15 @@ Editors SHALL reuse a matching SQLite NOCASE tag and avoid duplicate selection.
 - **WHEN** ten tags are already selected in an exercise draft
 - **THEN** adding another is refused and the limit is surfaced
 
+### Requirement: Orphan pruning
+
+Saving an exercise SHALL remove unused tags after updating links in the same transaction.
+
+#### Scenario: Last exercise link
+
+- **WHEN** a saved edit removes the last exercise link to a tag
+- **THEN** the tag survives if a training still references it and otherwise disappears
+
 ### Requirement: Any matching tag
 
 Both libraries SHALL return an item once if it has any selected tag and remove the restriction when no tags are selected.

@@ -1,5 +1,7 @@
 # KMP Phase 9 — iOS database replacement and crash recovery
 
+> **Reference and history.** Current requirements live in [ios-replacement](../../openspec/specs/ios-replacement/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Proposed for maintainer review.** Discovery used [`dev@4884a7a1`](https://github.com/stslex/Workeeper/commit/4884a7a16a8d9327f18fb6a03e9197e675a61102), the merge of [Phase 8, PR #366](https://github.com/stslex/Workeeper/pull/366). Implementation starts after this specification lands in `dev` and Ilya gives explicit GO.
 
 ## Outcome and scope

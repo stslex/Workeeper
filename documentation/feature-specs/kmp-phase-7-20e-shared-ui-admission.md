@@ -1,5 +1,7 @@
 # KMP Phase 7.20E — share UI generation admission
 
+> **Reference and history.** Current requirements live in [application-runtime](../../openspec/specs/application-runtime/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed against [`dev@d7b17fd3d`](https://github.com/stslex/Workeeper/commit/d7b17fd3d49afcdeb5f3d1327459b50607cd6d3a), where [#361](https://github.com/stslex/Workeeper/pull/361) completed iOS workout-date formatting.
 
 ## Outcome

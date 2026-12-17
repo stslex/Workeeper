@@ -22,7 +22,7 @@ Saving SHALL require a nonblank name and respect SQLite NOCASE uniqueness.
 
 ### Requirement: Weight removal
 
-Switching to weightless SHALL require confirmation when plan rows contain weights.
+Switching to weightless SHALL require confirmation when the draft plan contains weights. A successful weightless save SHALL clear weights from both the default and every referencing template plan.
 
 #### Scenario: Confirm
 
@@ -33,6 +33,16 @@ Switching to weightless SHALL require confirmation when plan rows contain weight
 
 - **WHEN** the user dismisses the warning
 - **THEN** both type and weights are preserved
+
+#### Scenario: Weight in another template
+
+- **WHEN** the exercise draft has no weights but a linked training does and the weightless save succeeds
+- **THEN** the linked plan loses its weights even without a draft warning
+
+#### Scenario: Cascade failure
+
+- **WHEN** one linked plan cannot be updated during the weightless save
+- **THEN** the transaction rolls back the exercise change and all plan updates
 
 ### Requirement: Draft lifetime
 

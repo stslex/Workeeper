@@ -1,5 +1,7 @@
 # KMP Phase 8 — Launch the permanent iOS app
 
+> **Reference and history.** Current requirements live in [ios-host](../../openspec/specs/ios-host/spec.md), [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Proposed for maintainer review. Discovery revision: [`dev@4106c85b`](https://github.com/stslex/Workeeper/commit/4106c85be17f479e081c4e5072501b18b79310b3), after [#363](https://github.com/stslex/Workeeper/pull/363) incorporated [#364](https://github.com/stslex/Workeeper/pull/364). Implementation requires Ilya’s explicit GO.
 
 **Exit condition.** From a clean checkout, build and install a repository-owned app on an arm64 iOS simulator. A hosted XCTest observes its real window. An XCUITest opens Home and Trainings, creates an exercise and a training template through the production UI, terminates the process and finds that template with the same exercise after relaunch. Android remains releasable.

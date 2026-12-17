@@ -1,5 +1,7 @@
 # Feature spec — AI-readable Drive snapshot export
 
+> **Reference and history.** Current requirements live in [drive-export](../../openspec/specs/drive-export/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** locked design. Decisions below are fixed; this spec is the authoritative target
 for the implementation prompt. Source-of-record for the current backup internals:
 `documentation/feature-specs/drive-ai-export-audit.md`.

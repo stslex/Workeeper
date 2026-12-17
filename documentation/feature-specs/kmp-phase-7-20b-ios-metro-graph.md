@@ -1,5 +1,7 @@
 # KMP Phase 7.20B — assemble the Apple Metro graph
 
+> **Reference and history.** Current requirements live in [dependency-injection](../../openspec/specs/dependency-injection/spec.md), [ios-host](../../openspec/specs/ios-host/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed for maintainer review at
 [`dev@c2883c2f`](https://github.com/stslex/Workeeper/commit/c2883c2ffbdfd4b627762970bf352a5a4d39cb3c), the
 merge of [the iOS Room implementation, #355](https://github.com/stslex/Workeeper/pull/355).

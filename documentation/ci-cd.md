@@ -1,5 +1,7 @@
 # CI/CD
 
+> **Implementation guide.** Current requirements live in [pr-verification](../openspec/specs/pr-verification/spec.md), [ui-verification](../openspec/specs/ui-verification/spec.md), [production-delivery](../openspec/specs/production-delivery/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document covers every GitHub Actions workflow, the test-reporting actions they use, the
 release pipeline (Fastlane + Play Store), required secrets, and the branch model. For local
 test commands see [testing.md](testing.md). For lint mechanics see [lint-rules.md](lint-rules.md).
@@ -21,6 +23,8 @@ All workflow files live under `.github/workflows/`.
 | `android_deploy_prod.yml` | `workflow_dispatch` only | Pins the release SHA, gates the phone upload on build and UI results, tags `release-v.X.Y.Z`, merges the release PR and calls `android_deploy_wear.yml`. |
 | `android_deploy_wear.yml` | `workflow_call` from `android_deploy_prod.yml`; `workflow_dispatch` on a `release-v.X.Y.Z` tag | The release's Wear bundle to the Wear OS internal testing track ([Wear deployment](#wear-deployment)). |
 | `github_release_apk.yml` | push of `release-*` tag, `workflow_dispatch` | Builds the store-release APK and creates a GitHub Release with a generated changelog. |
+| `openspec.yml` | every PR, pushes to dev and master, manual dispatch | Checks project health, active changes, specs, archived tasks and the [coverage index](../openspec/coverage.md) with OpenSpec 2.4.1. |
+| `copilot-setup-steps.yml` | changes to the setup workflow, manual dispatch | Installs the pinned OpenSpec CLI for the Copilot coding agent. |
 | `claude.yml` | issue / PR review / comment events | Runs `anthropics/claude-code-action@v1` when `@claude` is mentioned. |
 | `claude-code-review.yml` | `workflow_dispatch` only | Posts an automated PR review using Claude. |
 

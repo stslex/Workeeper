@@ -1,5 +1,7 @@
 # Set-field column headers (E-d)
 
+> **Reference and history.** Current requirements live in [design-system](../../openspec/specs/design-system/spec.md), [set-tracking](../../openspec/specs/set-tracking/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Executor spec for the set-row value-clipping fix in `LiveSetRow` (live-workout) and
 `PastSetEditRow` (past-session). Phase 0 discovery ran 2026-08-18; rulings R1–R8 are
 locked by Ilya and are not revisited below. `PlanSetCard` is out of scope for change

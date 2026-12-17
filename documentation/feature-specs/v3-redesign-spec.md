@@ -1,5 +1,7 @@
 # v3 Redesign — Specification
 
+> **Reference and history.** Current requirements live in [design-system](../../openspec/specs/design-system/spec.md), [user-feedback](../../openspec/specs/user-feedback/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Revision 4.** Supersedes all earlier copies. If you find another, delete it.
 
 **Companion (normative):** `documentation/feature-specs/screen-extraction.md` — the appearance contract for all five designed screens. This revision does not duplicate it; it delegates to it. Where the two disagree, **the extraction wins** for appearance and **this document wins** for tokens, thresholds, behaviour and scope.

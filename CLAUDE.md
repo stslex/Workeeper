@@ -8,6 +8,8 @@ before proposing behavior changes. [Documentation](documentation/) owns procedur
 rationale, historical decisions and areas awaiting transfer. Report conflicts with
 the implementation and tests. Keep planned changes separate from accepted behavior.
 
+Keep OpenSpec tasks in the existing checkout and serialize their edits there.
+
 ## Common Gradle commands
 
 ```bash

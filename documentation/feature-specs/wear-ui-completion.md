@@ -1,5 +1,7 @@
 # Wear UI completion after PR-A
 
+> **Reference and history.** Current requirements live in [wear-controller](../../openspec/specs/wear-controller/spec.md), [wear-surfaces](../../openspec/specs/wear-surfaces/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Status: implementation authorized on 2026-09-22; PR-A is merged as `20215640`.
 This is the delivery and acceptance contract for the remaining Wear UI and lifecycle
 work. PR-D layout/model/test changes have executed host acceptance evidence in §7.

@@ -1,5 +1,7 @@
 # Home — the start card
 
+> **Reference and history.** Current requirements live in [start-card](../../openspec/specs/start-card/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Destination in the tree: `documentation/feature-specs/home-start-card.md`
 
 Governing documents this one does not restate: `v3-redesign-spec.md` (palette, type, gates),

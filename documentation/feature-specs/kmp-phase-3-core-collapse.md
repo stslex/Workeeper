@@ -1,5 +1,7 @@
 # KMP Phase 3 — core:core-android collapses into core:core
 
+> **Reference and history.** Current requirements live in [kmp-ownership](../../openspec/specs/kmp-ownership/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Decision record for Phase 3 of the KMP/CMP migration (arc: 0 release ✅ · 1 Nav3 ✅ ·
 2 conventions ✅ · **3 core collapse** · 4 app:common · 5 startup processor · 6 data
 layer · 7 UI/CMP). Decisions here were locked before implementation; the PR implements

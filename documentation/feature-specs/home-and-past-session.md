@@ -1,5 +1,7 @@
 # Feature spec — Home dashboard expansion + Past session detail (Stage 5.5)
 
+> **Reference and history.** Current requirements live in [home-dashboard](../../openspec/specs/home-dashboard/spec.md), [session-history](../../openspec/specs/session-history/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage 5.5 (PR #66). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 This is the Stage 5.5 feature spec — the **fifth and final v1 feature stage**, after Settings +

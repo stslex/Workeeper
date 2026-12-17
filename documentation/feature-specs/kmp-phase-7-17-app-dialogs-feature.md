@@ -1,5 +1,7 @@
 # KMP Phase 7.17 — feature:app-dialogs, api and impl, become a shared feature entry
 
+> **Reference and history.** Current requirements live in [app-dialogs](../../openspec/specs/app-dialogs/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ a4bcd440dc7420c80d16d9423990491f5a12fd4a (2026-10-29 05:06 +03:00, the

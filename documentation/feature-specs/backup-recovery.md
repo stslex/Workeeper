@@ -1,5 +1,7 @@
 # Feature spec — Backup Recovery
 
+> **Reference and history.** Current requirements live in [restore-recovery](../../openspec/specs/restore-recovery/spec.md), [database-replacement](../../openspec/specs/database-replacement/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Implemented. Builds on the shipped Drive backup feature documented
 in [backup.md](backup.md); the upload, list, and scheduling surfaces are
 unchanged. The current restore protocol is installation-scoped and

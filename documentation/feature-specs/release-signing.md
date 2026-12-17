@@ -1,5 +1,7 @@
 # Release signing — a verified version bump and an enforced `master` ruleset
 
+> **Reference and history.** Current requirements live in [android-build](../../openspec/specs/android-build/spec.md), [production-delivery](../../openspec/specs/production-delivery/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** approved by the owner on 2026-10-11; amended and approved again on 2026-10-12. Ready
 for implementation.
 

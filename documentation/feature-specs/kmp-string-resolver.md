@@ -1,5 +1,7 @@
 # KMP PR-R — `StringResolver`: Compose resources outside composition
 
+> **Reference and history.** Current requirements live in [user-feedback](../../openspec/specs/user-feedback/spec.md), [kmp-ownership](../../openspec/specs/kmp-ownership/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 7007cfe8be42e05bf6d352c7b34fdc542468bc1a (2026-10-12, merge of #327).

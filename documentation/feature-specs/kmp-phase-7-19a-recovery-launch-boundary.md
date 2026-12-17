@@ -1,5 +1,7 @@
 # KMP Phase 7.19A — move the recovery launch to the Android host
 
+> **Reference and history.** Current requirements live in [android-host](../../openspec/specs/android-host/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed for review. Discovery base `c06871dd134f7770f08da62a8ac54d589257fa20` on
 `dev`, 2 November 2026. This document specifies one Android preparation PR for sharing
 `:app:common`. Runtime checks below are acceptance criteria for that PR.

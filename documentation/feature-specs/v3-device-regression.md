@@ -1,5 +1,7 @@
 # v3 — Consolidated Device Regression
 
+> **Reference and history.** Current requirements live in [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Build:** dev after #189 → #190 → #191 (retargeted) are merged. One pass, one build.
 **Sources merged:** every unexecuted device checklist from #177 through #191, deduplicated.
 **How to read:** each item is *do → correct looks like*. Items marked ⚑ close or feed a registry entry.

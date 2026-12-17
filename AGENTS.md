@@ -9,6 +9,8 @@ before proposing behavior changes. [Documentation](documentation/) owns procedur
 rationale, historical decisions and areas awaiting transfer. Report conflicts with
 the implementation and tests. Keep planned changes separate from accepted behavior.
 
+Keep OpenSpec tasks in the existing checkout and serialize their edits there.
+
 ## Common Gradle commands
 
 ```bash
@@ -151,7 +153,7 @@ more could move — recovered **133 lines of the 502**, taking the marginal rate
 four times the tree, after deliberate effort against it. Cleanup cannot catch up with a writing
 habit, so the categories have to apply while the comment is being typed.
 
-**`detekt --auto-correct --no-configuration-cache` needs `--no-configuration-cache` or it reports without rewriting.** With the
+**`detekt --auto-correct` needs `--no-configuration-cache` or it reports without rewriting.** With the
 configuration cache on, the run reports the same findings and changes not one byte, so the fix looks
 like it failed to work rather than like it never ran. Same family as the `FROM-CACHE` note above and
 §27's: a Gradle cache making a task's *evidence* answer for a task that did not execute. Note also

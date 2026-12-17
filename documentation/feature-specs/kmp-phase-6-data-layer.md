@@ -1,5 +1,7 @@
 # KMP phase 6 — the data layer goes multiplatform
 
+> **Reference and history.** Current requirements live in [database-migrations](../../openspec/specs/database-migrations/spec.md), [workout-data](../../openspec/specs/workout-data/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Phase 6 of the KMP/CMP migration. Independent of the app/UI axis: it touches no composition, no
 navigation, no startup path. Android ships continuously; `dev` is cuttable at every commit.
 

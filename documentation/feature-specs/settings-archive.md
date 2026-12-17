@@ -1,5 +1,7 @@
 # Feature spec — Settings + Archive
 
+> **Reference and history.** Current requirements live in [settings](../../openspec/specs/settings/spec.md), [archive](../../openspec/specs/archive/spec.md), [permanent-deletion](../../openspec/specs/permanent-deletion/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage 5.1 (PR #57). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 This is the Stage 5.1 feature spec, the first v1 feature

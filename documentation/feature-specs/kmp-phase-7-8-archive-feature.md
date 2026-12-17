@@ -1,5 +1,7 @@
 # KMP Phase 7.8 — feature:archive becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [archive](../../openspec/specs/archive/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** IMPLEMENTED FOR REVIEW — MAINTAINER MERGE REQUIRED
 
 **Authorized implementation baseline:** b1945ee15ed7a64be811d821d11d4d6e86000375 — exact

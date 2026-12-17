@@ -1,5 +1,7 @@
 # Features
 
+> **Implementation guide.** Current requirements live in [home-dashboard](../openspec/specs/home-dashboard/spec.md), [workout-start](../openspec/specs/workout-start/spec.md), [exercise-library](../openspec/specs/exercise-library/spec.md), [training-library](../openspec/specs/training-library/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document describes each user-facing feature module: what the user does, the State / Action
 / Event surface that backs the screen, the repositories and tests involved, and known
 limitations. For the architectural pattern these features share, see

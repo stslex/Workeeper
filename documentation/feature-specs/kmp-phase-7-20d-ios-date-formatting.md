@@ -1,5 +1,7 @@
 # KMP Phase 7.20D — format workout dates on iOS
 
+> **Reference and history.** Current requirements live in [user-feedback](../../openspec/specs/user-feedback/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed for maintainer review on [`dev@f3fc908b4`](https://github.com/stslex/Workeeper/commit/f3fc908b488754c71b94151be016316e235043e6), the merge of [Phase 7.20C, #359](https://github.com/stslex/Workeeper/pull/359).
 
 ## Outcome and scope

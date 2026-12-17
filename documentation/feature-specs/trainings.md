@@ -1,5 +1,7 @@
 # Feature spec — Trainings (Stage 5.3)
 
+> **Reference and history.** Current requirements live in [training-library](../../openspec/specs/training-library/spec.md), [training-editor](../../openspec/specs/training-editor/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage 5.3 (PR #62). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 This is the Stage 5.3 feature spec — the third v1 feature

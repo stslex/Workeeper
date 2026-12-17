@@ -1,5 +1,7 @@
 # Lint rules
 
+> **Implementation guide.** Current requirements live in [static-analysis](../openspec/specs/static-analysis/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 Workeeper uses Detekt (with custom MVI-architecture rules) and Android Lint (with strict
 severity defaults). Both are wired into every module by the `LintConventionPlugin` convention
 plugin and configured from the centralized files under `lint-rules/`. This document is the
@@ -45,7 +47,7 @@ contract they enforce, see [architecture.md](architecture.md#mvi-contract).
 It used to be on, which made detekt two tools at once. The formatter role applies ktlint
 fixes to every file it analyses — not just the files in the diff being checked — and a
 corrected finding is not reported, so the rewrite is silent. Since `.githooks/pre-commit`
-runs `./gradlew detekt` on every commit, and CI runs it per push, the verification chain
+selects staged Kotlin changes and CI runs Detekt, the verification chain
 could rewrite the very tree it was verifying. That is tolerable in ordinary work and not
 tolerable across the graph-extension arc: a bisect over 13 per-feature ports is only
 meaningful if each commit is checked against an immutable tree.
@@ -53,14 +55,14 @@ meaningful if each commit is checked against an immutable tree.
 The formatter role is still available, per invocation, where a human is watching:
 
 ```bash
-./gradlew detekt --auto-correct     # fixes what it can; still reports, so re-run to confirm green
+./gradlew detekt --auto-correct --no-configuration-cache  # fixes what it can; still reports, so re-run to confirm green
 ```
 
 **Proving the gate holds.** Zero-mutation is a vacuous result if nothing in the tree is
 autocorrectable, so anchor it on a positive control: add a file with a fixable violation
 (a missing trailing comma on a multi-line declaration trips `TrailingCommaOnDeclarationSite`),
 confirm the plain run REPORTS it and leaves the file byte-identical, then confirm
-`--auto-correct` does rewrite it. Only then does "detekt twice, second run mutates nothing"
+`--auto-correct --no-configuration-cache` does rewrite it. Only then does "detekt twice, second run mutates nothing"
 mean anything. Note that forcing execution matters too: a second run whose tasks are
 `UP-TO-DATE` never analysed anything, so use `--rerun-tasks` on both runs.
 
@@ -1022,7 +1024,7 @@ issues you intend to forget.
 
 ```bash
 ./gradlew detekt                          # gate: reports, never writes
-./gradlew detekt --auto-correct           # opt in to the formatter role for this run only
+./gradlew detekt --auto-correct --no-configuration-cache  # opt in to the formatter role for this run only
 ./gradlew lintDebug                       # Android Lint
 ./gradlew detekt lintDebug                # both
 ./gradlew :feature:exercise:lintDebug     # one module
@@ -1035,7 +1037,7 @@ on every PR (see [ci-cd.md](ci-cd.md#verification-steps)).
 
 A pre-commit hook lives at `.githooks/pre-commit`; `setup-hooks.sh` wires it by setting
 `core.hooksPath = .githooks` (it does not copy files). **The detekt half is active**: on every
-commit with staged Kotlin files the hook runs `./gradlew detekt --no-configuration-cache` and
+commit with staged Kotlin additions, copies, modifications or renames the hook runs `./gradlew detekt --no-configuration-cache` and
 blocks the commit on failure. The `exit 0` sits AFTER the detekt block and skips only the
 Android Lint half, which stays CI-enforced (`lintDebug` in the unified workflow).
 

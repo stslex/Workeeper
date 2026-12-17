@@ -1,5 +1,7 @@
 # Feature spec — Exercise image attachment (v1.5)
 
+> **Reference and history.** Current requirements live in [exercise-images](../../openspec/specs/exercise-images/spec.md), [image-viewer](../../openspec/specs/image-viewer/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** Merged in Stage v1.5 (PR #71). For current architecture, see [architecture.md](../architecture.md). This spec is preserved as a historical record of the planning state.
 
 > **PARTIALLY SUPERSEDED by the v3 redesign (stage 5, group 2).** Everything about capture, storage,

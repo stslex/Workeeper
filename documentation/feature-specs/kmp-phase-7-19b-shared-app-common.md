@@ -1,5 +1,7 @@
 # KMP Phase 7.19B — share the application composition root
 
+> **Reference and history.** Current requirements live in [navigation-ownership](../../openspec/specs/navigation-ownership/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Accepted in [specification PR #352](https://github.com/stslex/Workeeper/pull/352).
 The discovery base is `dev` at
 `1d87b60fb190ed74c96b44a56252727860dfcd28`, the merge of

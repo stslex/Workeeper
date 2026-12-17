@@ -1,5 +1,7 @@
 # KMP verification ownership
 
+> **Reference and history.** Current requirements live in [kmp-ownership](../../openspec/specs/kmp-ownership/spec.md), [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 The entry policy is from `6422ca7fc7d1d3b73665678ad91be83ba9995593` in PR #363.
 Gradle owns evaluated source, dependency, task and resource contracts; registered Detekt rules
 own supported Kotlin structural contracts; compiled Kotlin/Compose/Native tests own behavior.

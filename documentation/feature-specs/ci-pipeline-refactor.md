@@ -1,5 +1,7 @@
 # CI Pipeline & Verification Tooling Refactor
 
+> **Reference and history.** Current requirements live in [pr-verification](../../openspec/specs/pr-verification/spec.md), [ui-verification](../../openspec/specs/ui-verification/spec.md), [test-evidence](../../openspec/specs/test-evidence/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 ## 1. Problem Statement & Baseline Measurements
 
 Following the merge of PR #368 (`3272529e233b83981fb701539e744dc2e70e25cc`, tree `3bc18745c6c036e3f84d29cabbdd0abddaeed551` on `origin/dev`), pull-request CI takes ~3.5–4.5 hours wall-clock, allocates four `macos-26` runners per PR, rebuilds the Kotlin/Native graph repeatedly without build cache, executes source-mutating negative controls (`empty`, `process`, `ios_replacement_mutations.py`) and installed-app simulator UI suites on every PR commit, and maintains 45 top-level tracked scripts (9,487 lines) plus test fixtures under `.github/scripts/`.

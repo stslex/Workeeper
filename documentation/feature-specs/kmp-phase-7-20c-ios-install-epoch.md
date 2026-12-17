@@ -1,5 +1,7 @@
 # KMP Phase 7.20C — persist the iOS installation epoch
 
+> **Reference and history.** Current requirements live in [ios-installation](../../openspec/specs/ios-installation/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Proposed for maintainer review against [`dev@6b642755`](https://github.com/stslex/Workeeper/commit/6b6427558f9f8c308ddc6c1ab6e939dd8f025565), the merge of [the Apple Metro graph, #357](https://github.com/stslex/Workeeper/pull/357).
 
 ## Outcome

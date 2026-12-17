@@ -1,5 +1,7 @@
 # Wear ambient and ongoing lifecycle
 
+> **Reference and history.** Current requirements live in [wear-controller](../../openspec/specs/wear-controller/spec.md), [wear-cache](../../openspec/specs/wear-cache/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** the authorized synthetic runtime/ongoing stage has executed host acceptance
 in §6: 110 intended negative controls, 100 protected identities and fresh restored/repository
 gates. Release now runs the connected owner-backed runtime of

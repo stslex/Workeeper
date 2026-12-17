@@ -1,5 +1,7 @@
 # KMP Phase 7.4 — `core:ui:start-mode` becomes the first shared UI leaf
 
+> **Reference and history.** Current requirements live in [start-card](../../openspec/specs/start-card/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implementation PR #265 merged into `dev` on 2026-08-28.
 
 **Delivery:** base `d8e4c3af968a6fc9ebf46c42718bafa85f8ffe19` · reviewed head

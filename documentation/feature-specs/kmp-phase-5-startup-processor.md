@@ -1,5 +1,7 @@
 # KMP Phase 5 — startup processor, runtime generations, restart-free reinitialization
 
+> **Reference and history.** Current requirements live in [application-runtime](../../openspec/specs/application-runtime/spec.md), [database-replacement](../../openspec/specs/database-replacement/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 | | |
 |---|---|
 | Status | COMPLETE — PR #252 merged into `dev` on 2026-08-25; implementation and verification records remain below |

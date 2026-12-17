@@ -1,5 +1,7 @@
 # Database Redesign — v4 to v5 (plan-first model)
 
+> **Reference and history.** Current requirements live in [exercise-plans](../openspec/specs/exercise-plans/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This is a follow-up to [db-redesign.md](db-redesign.md). It introduces
 plan-first semantics on top of the v4 schema established earlier (v3 redesign + Stage 5.1 archive timestamps).
 

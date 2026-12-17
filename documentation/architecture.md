@@ -1,6 +1,8 @@
 # Architecture
 
-This document is the canonical reference for how the Workeeper codebase is laid out and how its
+> **Implementation guide.** Current requirements live in [feature-boundaries](../openspec/specs/feature-boundaries/spec.md), [dependency-injection](../openspec/specs/dependency-injection/spec.md), [navigation-ownership](../openspec/specs/navigation-ownership/spec.md), [mvi-lifecycle](../openspec/specs/mvi-lifecycle/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
+This document is an implementation guide to how the Workeeper codebase is laid out and how its
 moving parts fit together: the module graph, the MVI contract, dependency injection, the data
 layer, navigation, build conventions, and naming.
 

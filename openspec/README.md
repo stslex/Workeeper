@@ -32,7 +32,8 @@ review and delivery. Write repository artifacts in English.
   and obtain independent review. Use `openspec validate <name> --type change --strict` before sync.
 - Sync and archive completed changes through the project archive skill. Check the resulting main
   specs and update [coverage](coverage.md) in the same PR. Keep new capabilities indexed and
-  remove retired ones from the current inventory. Preserve historical records.
+  remove retired ones from the current inventory. Preserve historical records. Keep module
+  and workflow ownership rows in step with settings.gradle.kts and GitHub Actions.
 - Run `python3 .github/scripts/check_openspec.py` from the repository root. This checks structure
   and inventory. Reviewers still compare scenarios with implementation and tests.
   The maintainer merges the PR.

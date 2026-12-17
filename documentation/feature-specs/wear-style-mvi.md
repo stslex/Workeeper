@@ -1,5 +1,7 @@
 # Wear shared style and presentation MVI
 
+> **Reference and history.** Current requirements live in [wear-controller](../../openspec/specs/wear-controller/spec.md), [mvi-lifecycle](../../openspec/specs/mvi-lifecycle/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 ## Contract
 
 The controller shares design tokens and bundled fonts with the phone while adapting geometry

@@ -1,5 +1,7 @@
 # Testing
 
+> **Implementation guide.** Current requirements live in [test-evidence](../openspec/specs/test-evidence/spec.md), [platform-verification](../openspec/specs/platform-verification/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document covers how tests are structured, written, and executed in Workeeper, plus where
 they run in CI. For the architectural patterns the tests target, see
 [architecture.md](architecture.md). For pipeline mechanics, see [ci-cd.md](ci-cd.md).

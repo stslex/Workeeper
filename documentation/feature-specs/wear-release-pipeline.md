@@ -1,5 +1,7 @@
 # Wear release through the Android release pipeline
 
+> **Reference and history.** Current requirements live in [production-delivery](../../openspec/specs/production-delivery/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Status: decisions locked by the owner on 2026-09-28. Implementation is authorized for PR-A, PR-B
 and PR-C (§11). Wear production distribution is out of scope (§12).
 Governs: `fastlane/Fastfile`, `.github/workflows/android_deploy_prod.yml`, the new

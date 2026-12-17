@@ -1,5 +1,7 @@
 # KMP Phase 7.13 — feature:exercise-chart becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [exercise-charts](../../openspec/specs/exercise-charts/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** COMPLETE — implemented by the PR whose merge brought this line to dev.
 
 **Discovery baseline:** dev @ 5de43879aefe80cd584973e291b93581880ed6dc (2026-10-18, merge of #338,

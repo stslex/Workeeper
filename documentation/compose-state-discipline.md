@@ -1,5 +1,7 @@
 # Skill update — `compose-state-discipline.md`
 
+> **Implementation guide.** Current requirements live in [screen-state](../openspec/specs/screen-state/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This is a **new skill** to drop into `.claude/skills/compose-state-discipline.md`. It captures four
 rules that apply project-wide. Rules 1–3 emerged from the v2.1 PR review; Rule 4 was validated in
 the `fix/navigation-lifecycle-problems` work and pulls dialogs/sheets out of `Event` so they survive

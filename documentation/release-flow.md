@@ -1,5 +1,7 @@
 # Release Flow
 
+> **Implementation guide.** Current requirements live in [release-branches](../openspec/specs/release-branches/spec.md), [production-delivery](../openspec/specs/production-delivery/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document is the single source of truth for how versions get cut, validated, and shipped to Google Play. It describes the branch model, the version format, every workflow involved, and the recovery procedures for the cases where things go wrong mid-release.
 
 The flow is designed for a single-developer project where reliability and recoverability matter more than parallel-release throughput. It removes the "CI pushes back into a live branch" race condition that previously broke production releases, and decouples the irreversible step (Play upload) from the reversible ones (commits, branches, PRs).

@@ -1,5 +1,7 @@
 # Phase 2 probe report — the KMP/CMP toolchain, measured
 
+> **Reference and history.** Current requirements live in [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** executed 2026-08-15 on branch `probe/kmp-battery` (never merges; head at the
 C-validation commit). Companion code: PR #227 (`feature/kmp-convention`). Toolchain under
 test: AGP 9.3.0 · Kotlin 2.4.10 · KSP 2.3.9 · CMP 1.11.1 · Paparazzi 2.0.0-alpha05 ·

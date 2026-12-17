@@ -1,5 +1,7 @@
 # UX Architecture
 
+> **Implementation guide.** Current requirements live in [navigation](../openspec/specs/navigation/spec.md), [design-system](../openspec/specs/design-system/spec.md). See the [contract index](../openspec/coverage.md) for related behavior.
+
 This document describes the screen-level architecture of Workeeper:
 what screens exist, how navigation flows between them, and what each
 screen is responsible for. It is the textual counterpart of the

@@ -1,5 +1,7 @@
 # KMP Phase 7.20A — open the Workeeper Room database on iOS
 
+> **Reference and history.** Current requirements live in [database-migrations](../../openspec/specs/database-migrations/spec.md), [ios-host](../../openspec/specs/ios-host/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Proposed for maintainer review.** Discovery base: [`dev@c3c51717`](https://github.com/stslex/Workeeper/commit/c3c51717b66ebef8ad504aada35aeac369e4ac7d), the merge of [Phase 7.19B, PR #353](https://github.com/stslex/Workeeper/pull/353).
 
 ## Outcome

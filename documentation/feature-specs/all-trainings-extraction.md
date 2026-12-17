@@ -1,5 +1,7 @@
 # All-trainings — extraction mapping (v3 stage 5, group 1)
 
+> **Reference and history.** Current requirements live in [training-library](../../openspec/specs/training-library/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status: for approval. No code follows until this is approved.**
 
 Read-only pass over `feature/all-trainings` against the shell contract, taken at `dev` = `1a486a13`

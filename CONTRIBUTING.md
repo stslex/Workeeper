@@ -6,6 +6,11 @@ expectations, the commit and PR conventions, and the release workflow.
 
 ## Before you start
 
+Find the relevant [OpenSpec contracts](openspec/coverage.md) and follow the
+[change workflow](openspec/README.md) when behavior changes. Keep implementation
+guides and operating procedures in documentation. Run
+`python3 .github/scripts/check_openspec.py` from the repository root with OpenSpec 2.4.1.
+
 - Read the [Code of Conduct](CODE_OF_CONDUCT.md). Participation in this project is governed by it.
 - Skim [documentation/architecture.md](documentation/architecture.md) so you know the MVI
   contract and module boundaries you'll be working with.
@@ -68,11 +73,9 @@ declared on the commit that makes it, with an `Allow-root-change: rust, meta` tr
 the tokens that changed; the gate fails if the declaration and the diff disagree in either
 direction. See [documentation/ci-cd.md](documentation/ci-cd.md#mockup-appearance-gate).
 
-If detekt produces formatting findings, run `./gradlew detekt --auto-correct` to fix them
-in-place. The pre-commit hook at `.githooks/pre-commit` is currently disabled (returns early
-without running checks) — see
-[documentation/lint-rules.md](documentation/lint-rules.md#pre-commit-hook). Until that
-changes, treat the local Gradle commands as the gate.
+If detekt produces formatting findings, run `./gradlew detekt --auto-correct --no-configuration-cache` to fix them
+in place. The [pre-commit hook](documentation/lint-rules.md#pre-commit-hook) runs Detekt
+for staged Kotlin additions, copies, modifications and renames. Run Android Lint separately.
 
 UI tests are not required for every PR. Run them locally when you touch Compose code:
 

@@ -1,5 +1,7 @@
 # Wear OS live sync — Phase 1 increment 5b (releases 1.53.0 and 1.53.1)
 
+> **Reference and history.** Current requirements live in [wear-sync](../../openspec/specs/wear-sync/spec.md), [wear-mutations](../../openspec/specs/wear-mutations/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** approved by the owner on 2026-10-01, ready for implementation.
 
 **Amended on 2026-10-02** by owner decision after the PR-S discovery: F1, F2, F5, F6, F12, F19, F21

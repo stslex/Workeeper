@@ -1,5 +1,7 @@
 # Shared design tokens
 
+> **Reference and history.** Current requirements live in [design-system](../../openspec/specs/design-system/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 Phone and Wear consume the same palette constants and bundled font assets. Platform adapters
 assign those resources to their own component roles and geometry. Extracting the constants does
 not change the established palette values or their contrast obligations.

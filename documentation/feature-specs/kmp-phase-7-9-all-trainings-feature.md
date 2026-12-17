@@ -1,5 +1,7 @@
 # KMP Phase 7.9 — feature:all-trainings becomes a shared feature entry
 
+> **Reference and history.** Current requirements live in [training-library](../../openspec/specs/training-library/spec.md), [kmp-targets](../../openspec/specs/kmp-targets/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 **Status:** SPECIFIED — IMPLEMENTATION REQUIRES A SEPARATE MAINTAINER GO (Section 18)
 
 **Discovery baseline:** dev @ 38982c2e8c076c0a7578dec6a63ec233efd643f7 (2026-10-07, merge of #319).

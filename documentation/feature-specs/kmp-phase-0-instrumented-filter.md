@@ -1,5 +1,7 @@
 # The instrumented suite selector becomes a gate
 
+> **Reference and history.** Current requirements live in [platform-verification](../../openspec/specs/platform-verification/spec.md). See the [contract index](../../openspec/coverage.md) for related behavior.
+
 A carry-over fix from KMP phase 3, done before phase 4 so the navigation oracle is trustworthy
 while the composition root moves.
 
