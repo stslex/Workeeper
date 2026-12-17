@@ -57,7 +57,7 @@ maintainer bypass or a history rewrite to undo.
 `rebase`, `cherry-pick`, `revert`, `am`, a non-fast-forward `pull`, or a push that carries new
 commits — **invoke the [`signed-commits`](.claude/skills/signed-commits/SKILL.md) skill**, even
 when the user never mentioned signing. The procedure lives in the skill; do not duplicate it
-here. A `PreToolUse` hook (`.claude/hooks/require-signed-commits.py`, registered in
+here. A `PreToolUse` hook (`.claude/hooks/require-signed-commits.rb`, registered in
 `.claude/settings.json`) blocks the unsigned cases, but it is a local backstop — GitHub's
 `verification.verified` is the authority.
 
@@ -150,10 +150,10 @@ skill when the user asks for one of these tasks:
 - UI tests (`ui_tests.yml`) run weekly (Mondays 05:00 UTC, against `dev`; the cron activates
   once the workflow reaches `master` with a release) and on manual dispatch; they do not
   gate PRs.
-- `mockup_gate.yml` runs `documentation/mockups/shell_gate.py` on every PR except those into
+- `mockup_gate.yml` runs `documentation/mockups/shell_gate.rb` on every PR except those into
   `master`, plus its `--target f52462c7` known negative, which must go red. Editing
   `documentation/mockups/pass2d.html` **or** `AppColors.kt` can red it; reproduce with
-  `python3 documentation/mockups/shell_gate.py --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
+  `ruby documentation/mockups/shell_gate.rb --base "$(git merge-base origin/$PR_BASE HEAD)" -v`,
   where `$PR_BASE` is the branch the PR targets — `dev` for most work, but the branch below
   you in a stack, which is what CI uses and is not the same baseline.
   A `:root` token change must be declared with an `Allow-root-change: <names>` commit trailer —

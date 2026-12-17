@@ -142,6 +142,7 @@ internal class ClickHandlerTest {
 
         handler.invoke(Action.Click.OnPickerSeeAllClick)
 
+        assertEquals(BottomSheetState.Hidden, store.state.value.bottomSheet)
         assertEquals(1, store.consumed.count { it == Action.Navigation.OpenAllTrainings })
     }
 
@@ -348,7 +349,7 @@ internal class ClickHandlerTest {
     }
 
     @Test
-    fun `OnConflictDismiss clears pendingConflict`() {
+    fun `OnConflictDismiss clears pendingConflict`() = runTest {
         val state = baseState.copy(
             pendingConflict = State.ConflictInfo(
                 activeSessionUuid = "session-1",
@@ -368,7 +369,10 @@ internal class ClickHandlerTest {
 
         handler.invoke(Action.Click.OnConflictDismiss)
 
-        assertEquals(null, flow.value.pendingConflict)
+        store.runLaunches(this)
+        assertEquals(state.copy(pendingConflict = null), flow.value)
+        assertEquals(emptyList<Action>(), store.consumed)
+        assertEquals(emptyList<Action>(), store.consumedOnMain)
     }
 
     @Test

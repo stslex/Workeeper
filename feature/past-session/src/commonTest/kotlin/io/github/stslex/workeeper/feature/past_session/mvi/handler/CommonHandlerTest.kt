@@ -140,6 +140,13 @@ internal class CommonHandlerTest {
             State.Phase.Error(ErrorType.LoadFailed),
             store.state.value.phase,
         )
+
+        store.onConsume = { action -> handler.invoke(action as Action.Common) }
+        interactor.detailFlow = flowOf(DetailWithPrs(detail = sessionDetail(), prSetUuids = emptySet()))
+        ClickHandler(interactor, store).invoke(Action.Click.OnRetryLoad)
+        advanceUntilIdle()
+        assertEquals(listOf(SESSION_UUID, SESSION_UUID), interactor.requestedSessions)
+        assertTrue(store.state.value.phase is State.Phase.Loaded)
     }
 
     @Test
@@ -289,7 +296,9 @@ internal class CommonHandlerTest {
 
         override fun sendEvent(event: Event) = Unit
 
-        override fun consume(action: Action) = Unit
+        var onConsume: (Action) -> Unit = {}
+
+        override fun consume(action: Action) = onConsume(action)
 
         override suspend fun consumeOnMain(action: Action) = Unit
 
@@ -349,9 +358,11 @@ internal class CommonHandlerTest {
      */
     private class StubPastSessionInteractor : PastSessionInteractor {
 
+        val requestedSessions = mutableListOf<String>()
         var detailFlow: Flow<DetailWithPrs?>? = null
 
         override fun observeDetailWithPrs(sessionUuid: String): Flow<DetailWithPrs?> {
+            requestedSessions += sessionUuid
             check(sessionUuid == SESSION_UUID) { "unexpected session uuid $sessionUuid" }
             return checkNotNull(detailFlow) { "the identity set up no detail flow" }
         }

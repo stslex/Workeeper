@@ -55,7 +55,7 @@ Register these six literal methods of `io.github.stslex.workeeper.app.ios.IosRes
 
 Replace the graph fixture's fixed `TestResources` with the public factory and retain all seven graph and six epoch tests. For the new dialog case use the fixture's owned simulator, admission, database and teardown conventions. Use synthetic data and clear only the dialogs created by the test. Keep DataStore's live-file ownership and 7.20C's two-process proof intact. The two filtered relaunch cases count only in the separate relaunch receipt.
 
-Run two behavioral mutations independently with the [mutation harness](../mockups/mutation_harness.py). For one, force UTC for day-month formatting and require the Los Angeles date assertion to fail. For the other, substitute a fixed medium date **only at graph-fixture injection** and require the rendered dialog assertion to fail while the standalone formatter remains correct. Record focused GREEN, executed assertion RED and byte-restored GREEN for each. A broken compile or a timed-out simulator boot cannot satisfy a behavioral control.
+Run two behavioral mutations independently with the [mutation harness](../mockups/mutation_harness.rb). For one, force UTC for day-month formatting and require the Los Angeles date assertion to fail. For the other, substitute a fixed medium date **only at graph-fixture injection** and require the rendered dialog assertion to fail while the standalone formatter remains correct. Record focused GREEN, executed assertion RED and byte-restored GREEN for each. A broken compile or a timed-out simulator boot cannot satisfy a behavioral control.
 
 ## Verification and handoff
 

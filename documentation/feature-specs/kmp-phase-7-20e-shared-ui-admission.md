@@ -48,7 +48,7 @@ Register the following identities before reading candidate XML. Keep existing as
 
 The shared test package is `io.github.stslex.workeeper.app.common.runtime`. Use explicit barriers and joined workers. Timeouts bound the test and the specified blocked-retirement case. Sleeps, a log message, a fake counter or a manually released Compose token cannot establish retirement safety. The separate simulator [root suite](../../app/common/src/iosTest/kotlin/io/github/stslex/workeeper/AppRootIosTest.kt) already covers abandonment and saved navigation state.
 
-Run two independent behavioral controls with the [mutation harness](../mockups/mutation_harness.py). First make release spend another live grant for the same ID and require the cross-gate assertion to fail. Then allow the Apple fixture to return an untracked token for an admitted region and require the mounted-root outstanding-count assertion to fail. In each case record focused GREEN, compiled and executed assertion RED with the intended identity, and byte-restored GREEN. Keep control patches and XML outside the delivery tree.
+Run two independent behavioral controls with the [mutation harness](../mockups/mutation_harness.rb). First make release spend another live grant for the same ID and require the cross-gate assertion to fail. Then allow the Apple fixture to return an untracked token for an admitted region and require the mounted-root outstanding-count assertion to fail. In each case record focused GREEN, compiled and executed assertion RED with the intended identity, and byte-restored GREEN. Keep control patches and XML outside the delivery tree.
 
 ## Verification and delivery
 

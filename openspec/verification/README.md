@@ -3,8 +3,8 @@
 Find a capability in the [contract index](../coverage.md), then look up its scenario by title.
 Each section links to the current requirements. Follow the file link in a row and search for
 the adjacent test name, assertion or procedure. For example, the
-[history tests](workouts.md#session-history) distinguish a checked rollback after an edit fails
-from the missing screen-level check after reordering.
+[history tests](workouts.md#session-history) check both rollback after an edit fails and
+the order displayed after a set moves.
 
 | Area | Includes |
 | --- | --- |
@@ -30,6 +30,10 @@ The audit followed production paths back to the original specs, examined test as
 added missing scenarios in the same change. The [verification notes](../../documentation/openspec-baseline.md)
 record discrepancies and checks that still need a decision. A gap alone does not establish a defect.
 
+Follow the [manual acceptance procedures](../../documentation/openspec-acceptance.md) for
+decisions that depend on the review record, build provenance or hardware evidence.
+A documented procedure stays partial until an executable check covers the outcome.
+
 ## Maintaining a row
 
 1. Use the existing area table or add a capability section following its neighbors. The key is
@@ -41,7 +45,7 @@ record discrepancies and checks that still need a decision. A gap alone does not
    When a fixture or platform covers only part of the outcome, name the untested part.
 4. Update the row with the synced main spec. Leave active proposals out of the tables. Reassess
    the status if a test is weakened, removed or renamed, even when the scenario stays the same.
-5. Run `python3 .github/scripts/test_check_openspec.py` and `python3 .github/scripts/check_openspec.py`
+5. Run `node --test .github/scripts/test_check_openspec.mjs` and `node .github/scripts/check_openspec.mjs`
    at the repository root. The checker uses the OpenSpec CLI to enumerate current scenarios.
    It checks the correspondence, status, file and literal. Human review still determines
    whether the assertion supports the claim.

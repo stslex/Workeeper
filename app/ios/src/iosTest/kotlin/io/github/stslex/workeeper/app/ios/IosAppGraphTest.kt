@@ -4,23 +4,46 @@
 package io.github.stslex.workeeper.app.ios
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.LocalSystemTheme
 import androidx.compose.ui.SystemTheme
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.stslex.workeeper.App
 import io.github.stslex.workeeper.app.common.di.AppUiPhase
 import io.github.stslex.workeeper.core.core.coroutine.scope.AppScopeLifetime
+import io.github.stslex.workeeper.core.core.images.ImageRef
+import io.github.stslex.workeeper.core.core.images.ImageStorage
+import io.github.stslex.workeeper.core.core.images.model.ImageSaveResult
 import io.github.stslex.workeeper.core.data.dataStore.core.IosDataStorePathResolver
+import io.github.stslex.workeeper.core.data.database.exercise.ExerciseEntity
+import io.github.stslex.workeeper.core.data.database.exercise.ExerciseTypeEntity
+import io.github.stslex.workeeper.core.data.database.session.PerformedExerciseEntity
+import io.github.stslex.workeeper.core.data.database.session.SessionEntity
+import io.github.stslex.workeeper.core.data.database.session.SessionStateEntity
+import io.github.stslex.workeeper.core.data.database.session.model.SetEntity
+import io.github.stslex.workeeper.core.data.database.session.model.SetTypeEntity
 import io.github.stslex.workeeper.core.data.database.training.TrainingEntity
+import io.github.stslex.workeeper.core.data.database.training.TrainingExerciseEntity
 import io.github.stslex.workeeper.core.ui.navigation.Screen
 import io.github.stslex.workeeper.feature.app_dialogs.api.model.AppDialog
+import io.github.stslex.workeeper.feature.exercise.ui.mvi.model.ImageDisplay
+import io.github.stslex.workeeper.feature.exercise.ui.mvi.store.ExerciseStore.Action
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -237,6 +260,296 @@ class IosAppGraphTest {
     }
 
     @Test
+    fun settingsPersistTheChoiceAndForwardBothExternalLinks() = withOwnedGraphScene { fixture, owner ->
+        val links = mutableListOf<String>()
+        val graph = mount(fixture, owner, links)
+        val original = graph.commonDataStore.homeStartCardMode.first()
+        try {
+            graph.commonDataStore.setHomeStartCardMode("WEEK")
+            runOnIdle { graph.navigator.navTo(Screen.Settings) }
+            awaitTag("SettingsStartCardModeRow")
+            onNodeWithText("GPLv3 license").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { links.size == 1 }
+            onNodeWithText("Privacy Policy").performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { links.size == 2 }
+            assertEquals(
+                listOf(
+                    "https://github.com/stslex/Workeeper/blob/master/LICENSE",
+                    "https://stslex.github.io/Workeeper/",
+                ),
+                links,
+            )
+            onNodeWithTag("SettingsStartCardModeRow").performScrollTo().performClick()
+            awaitTag("StartCardModeCheck_WEEK")
+            onNodeWithTag("StartCardModeRow_LAGGING_GROUPS").performClick()
+            graph.commonDataStore.homeStartCardMode.first { it == "LAGGING_GROUPS" }
+            waitForIdle()
+            onNodeWithTag("SettingsBackButton").performClick()
+            awaitTag("HomeGraph")
+            runOnIdle { graph.navigator.navTo(Screen.Settings) }
+            awaitTag("SettingsStartCardModeRow")
+            onNodeWithTag("SettingsStartCardModeRow").performScrollTo().performClick()
+            awaitTag("StartCardModeCheck_LAGGING_GROUPS")
+            onNodeWithTag("StartCardModeCheck_WEEK", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            graph.commonDataStore.setHomeStartCardMode(original)
+        }
+    }
+
+    @Test
+    fun missingWorkoutReportsFailureAndReturnsHome() = withOwnedGraphScene { fixture, owner ->
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.LiveWorkout(Uuid.random().toString(), null)) }
+        awaitText("Could not open the workout")
+        onNodeWithText("Could not open the workout").assertIsDisplayed()
+        awaitTag("HomeGraph")
+        onNodeWithTag("LiveWorkoutScreen").assertDoesNotExist()
+    }
+
+    @Test
+    fun archiveActionsOnlyChangeTheSelectedTraining() = withOwnedGraphScene { fixture, owner ->
+        val target = training("Deadlift day", archived = true)
+        val other = training("Leg day", archived = true)
+        val dao = fixture.database.trainingDao
+        dao.insert(target)
+        dao.insert(other)
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Archive) }
+        awaitText("Trainings (2)")
+        onNodeWithText("Trainings (2)").performClick()
+        val restore = "ArchivedItemRestore_${target.uuid}"
+        val menu = "ArchivedItemMenu_${target.uuid}"
+        awaitTag(restore)
+        onNodeWithTag(restore).performClick()
+        awaitText("UNDO")
+        awaitText("Trainings (1)")
+        assertEquals(false, dao.getById(target.uuid)?.archived)
+        assertEquals(listOf(target.uuid), dao.observeRecentTemplates(limit = 10).first().map { it.uuid })
+        assertEquals(other, dao.getById(other.uuid))
+        onNodeWithText("UNDO").performClick()
+        awaitText("Trainings (2)")
+        awaitTag(menu)
+        assertEquals(true, dao.getById(target.uuid)?.archived)
+        assertEquals(other, dao.getById(other.uuid))
+        assertTrue(dao.observeRecentTemplates(limit = 10).first().isEmpty())
+        for (decision in listOf("Cancel", "Delete")) {
+            onNodeWithTag(menu).performClick()
+            onNodeWithText("Delete permanently").performClick()
+            awaitText("Delete ‘Deadlift day’ permanently?")
+            onNodeWithText(decision).performClick()
+            waitForIdle()
+            if (decision == "Cancel") {
+                onNodeWithTag(menu).assertIsDisplayed()
+                assertEquals(true, dao.getById(target.uuid)?.archived)
+            }
+        }
+        awaitText("Trainings (1)")
+        awaitText("Deadlift day permanently deleted")
+        onNodeWithTag(menu).assertDoesNotExist()
+        assertNull(dao.getById(target.uuid))
+        assertEquals(other, dao.getById(other.uuid))
+    }
+
+    @Test
+    fun linkedExerciseExplainsArchiveBlockAndStaysActive() = withOwnedGraphScene { fixture, owner ->
+        val row = exercise("Bench")
+        val plan = training("Push day", archived = false)
+        val db = fixture.database
+        db.exerciseDao.insert(row)
+        db.trainingDao.insert(plan)
+        db.trainingExerciseDao.insert(TrainingExerciseEntity(plan.uuid, row.uuid, 0))
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Exercise(row.uuid.toString())) }
+        awaitTag("ExerciseTrackNowButton")
+        onNodeWithContentDescription("More actions").performClick()
+        onNodeWithTag("ExerciseDetailMenu_Archive").performClick()
+        awaitText("Cannot archive")
+        onNodeWithText("used in Push day", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf(row), db.exerciseDao.getAllActive())
+    }
+
+    @Test
+    fun undoAfterConfirmKeepsTheExercisePastTheWindow() = withOwnedGraphScene { fixture, owner ->
+        val row = exercise("Curl")
+        val dao = fixture.database.exerciseDao
+        dao.insert(row)
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Exercise(row.uuid.toString())) }
+        awaitTag("ExerciseTrackNowButton")
+        onNodeWithContentDescription("More actions").performClick()
+        awaitTag("ExerciseDetailMenu_PermanentDelete")
+        onNodeWithTag("ExerciseDetailMenu_PermanentDelete").performClick()
+        awaitText("Delete")
+        onNodeWithText("Delete").performClick()
+        awaitTag("HomeGraph")
+        awaitText("Exercise deleted")
+        awaitText("UNDO")
+        onNodeWithText("UNDO").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 3_000) {
+            onAllNodesWithText("Exercise deleted").fetchSemanticsNodes().isEmpty()
+        }
+        mainClock.advanceTimeBy(15_000)
+        waitForIdle()
+        onNodeWithText("UNDO").assertDoesNotExist()
+        assertEquals(row, dao.getById(row.uuid))
+    }
+
+    @Test
+    fun finishedSessionHidesExerciseDeletion() = withOwnedGraphScene { fixture, owner ->
+        val row = exercise("Bench")
+        val plan = training("Upper", archived = false)
+        val db = fixture.database
+        db.exerciseDao.insert(row)
+        db.trainingDao.insert(plan)
+        val session = SessionEntity(
+            trainingUuid = plan.uuid,
+            state = SessionStateEntity.FINISHED,
+            startedAt = plan.createdAt,
+            finishedAt = plan.createdAt + 60_000,
+        )
+        db.sessionDao.insert(session)
+        db.performedExerciseDao.insert(
+            PerformedExerciseEntity(sessionUuid = session.uuid, exerciseUuid = row.uuid, position = 0, skipped = false),
+        )
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Exercise(row.uuid.toString())) }
+        awaitTag("ExerciseTrackNowButton")
+        onNodeWithContentDescription("More actions").performClick()
+        onNodeWithTag("ExerciseDetailMenu_Archive").assertIsDisplayed()
+        onNodeWithTag("ExerciseDetailMenu_PermanentDelete").assertDoesNotExist()
+    }
+
+    @Test
+    fun startingAnIdleTemplateOpensItsOwnSession() = withOwnedGraphScene { fixture, owner ->
+        val plan = training("Upper", archived = false)
+        val row = exercise("Bench")
+        val db = fixture.database
+        db.trainingDao.insert(plan)
+        db.exerciseDao.insert(row)
+        db.trainingExerciseDao.insert(TrainingExerciseEntity(plan.uuid, row.uuid, 0))
+        assertNull(db.sessionDao.getActive())
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Training(plan.uuid.toString())) }
+        awaitTag("TrainingStartSessionButton")
+        onNodeWithTag("TrainingStartSessionButton").performClick()
+        awaitTag("LiveWorkoutFinishButton")
+        awaitText("Bench")
+        assertEquals(plan.uuid, db.sessionDao.getActive()?.trainingUuid)
+    }
+
+    @Test
+    fun logNowNamesAndSeedsTheNewWorkout() = checkLogNow("Row", "Row")
+
+    @Test
+    fun logNowUsesTheLocalizedDefaultForBlankNames() = checkLogNow("  ", "Track now")
+
+    private fun checkLogNow(name: String, expected: String) = withOwnedGraphScene { fixture, owner ->
+        val row = exercise(name)
+        val db = fixture.database
+        db.exerciseDao.insert(row)
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Exercise(row.uuid.toString())) }
+        awaitTag("ExerciseTrackNowButton")
+        onNodeWithTag("ExerciseTrackNowButton").performClick()
+        awaitTag("LiveWorkoutFinishButton")
+        val session = checkNotNull(db.sessionDao.getActive())
+        assertEquals(expected, db.trainingDao.getById(session.trainingUuid)?.name)
+        assertEquals(row.uuid, db.performedExerciseDao.getBySession(session.uuid).single().exerciseUuid)
+    }
+
+    @Test
+    fun sameExerciseStillPromptsAndResumeKeepsRecordedWork() = withOwnedGraphScene { fixture, owner ->
+        val row = exercise("Bench")
+        val plan = training("Upper", archived = false)
+        val db = fixture.database
+        db.exerciseDao.insert(row)
+        db.trainingDao.insert(plan)
+        val session = SessionEntity(
+            trainingUuid = plan.uuid,
+            state = SessionStateEntity.IN_PROGRESS,
+            startedAt = plan.createdAt,
+            finishedAt = null,
+        )
+        db.sessionDao.insert(session)
+        val performed = PerformedExerciseEntity(
+            sessionUuid = session.uuid,
+            exerciseUuid = row.uuid,
+            position = 0,
+            skipped = false,
+        )
+        db.performedExerciseDao.insert(performed)
+        val recorded = SetEntity(
+            performedExerciseUuid = performed.uuid,
+            position = 0,
+            reps = 8,
+            weight = 95.0,
+            type = SetTypeEntity.WORK,
+        )
+        db.setDao.insert(recorded)
+        val graph = mount(fixture, owner)
+        runOnIdle { graph.navigator.navTo(Screen.Exercise(row.uuid.toString())) }
+        awaitTag("ExerciseTrackNowButton")
+        onNodeWithTag("ExerciseTrackNowButton").performClick()
+        awaitText("Active session in progress")
+        onNodeWithText("Resume").performClick()
+        awaitTag("LiveWorkoutFinishButton")
+        awaitText("Bench")
+        assertEquals(session.uuid, db.sessionDao.getActive()?.uuid)
+        awaitText("1 of 1 exercises · 1 of 1 sets")
+        assertEquals(listOf(recorded), db.setDao.getByPerformedExercise(performed.uuid))
+    }
+
+    @Test
+    fun replacingAnImageSurvivesReopeningTheExercise() = withOwnedGraphScene { fixture, _ ->
+        val original = "original.jpg"
+        val replacement = "replacement.jpg"
+        val row = exercise("Row").copy(imagePath = original)
+        val dao = fixture.database.exerciseDao
+        dao.insert(row)
+        val picked = ImageRef("picker-result")
+        val images = object : ImageStorage by UnusedImages {
+            override suspend fun lastModified(path: String) = if (path == replacement) 2L else 1L
+
+            override suspend fun saveImage(sourceRef: ImageRef, exerciseUuid: String): ImageSaveResult {
+                assertEquals(picked, sourceRef)
+                assertEquals(row.uuid.toString(), exerciseUuid)
+                return ImageSaveResult.Success(replacement)
+            }
+
+            override suspend fun deleteImage(path: String): Boolean {
+                assertEquals(original, path)
+                assertEquals(replacement, dao.getById(row.uuid)?.imagePath)
+                return true
+            }
+        }
+        val factory = fixture.graph(images = images).exerciseGraphFactory
+        val route = Screen.Exercise(row.uuid.toString())
+        val first = factory.createExerciseGraph(route).exerciseStore
+        val reopened = factory.createExerciseGraph(route).exerciseStore
+        val visible = mutableStateOf(first)
+        setContent {
+            val owner = LocalLifecycleOwner.current
+            val store = visible.value
+            DisposableEffect(store) {
+                store.init(owner)
+                onDispose { store.dispose() }
+            }
+        }
+        waitUntil(timeoutMillis = 15_000) {
+            first.state.value.effectiveImageDisplay == ImageDisplay.FromPath(original, 1L)
+        }
+        runOnIdle { first.consume(Action.Click.OnEditClick) }
+        runOnIdle { first.consume(Action.Common.ImagePicked(picked)) }
+        waitUntil(timeoutMillis = 5_000) { first.state.value.effectiveImageDisplay == ImageDisplay.FromUri(picked) }
+        runOnIdle { first.consume(Action.Click.OnSaveClick) }
+        waitUntil(timeoutMillis = 15_000) { first.state.value.imagePath == replacement }
+        assertEquals(replacement, dao.getById(row.uuid)?.imagePath)
+        runOnIdle { visible.value = reopened }
+        waitUntil(timeoutMillis = 15_000) { !reopened.state.value.isLoading }
+        assertEquals(ImageDisplay.FromPath(replacement, 2L), reopened.state.value.effectiveImageDisplay)
+    }
+
+    @Test
     fun preferencesAndDialogsSurviveGraphRecreation() {
         val fixture = IosGraphFixture()
         try {
@@ -427,6 +740,51 @@ private suspend fun IosGraphFixture.readOnGenerationCleanup(
     entered.await()
     return read
 }
+
+@OptIn(InternalComposeUiApi::class)
+private fun ComposeUiTest.mount(
+    fixture: IosGraphFixture,
+    owner: GraphTestOwner,
+    links: MutableList<String> = mutableListOf(),
+): IosAppGraph {
+    val graph = fixture.graph()
+    val generations = GraphTestGenerations(owner)
+    val handler = object : UriHandler {
+        override fun openUri(uri: String) {
+            links += uri
+        }
+    }
+    setContent {
+        CompositionLocalProvider(LocalSystemTheme provides SystemTheme.Light, LocalUriHandler provides handler) {
+            App(generations, { graph }, {})
+        }
+    }
+    onNodeWithTag("HomeGraph").assertIsDisplayed()
+    return graph
+}
+
+private suspend fun ComposeUiTest.awaitTag(tag: String) {
+    waitUntil(timeoutMillis = 15_000) {
+        onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+    }
+}
+
+private suspend fun ComposeUiTest.awaitText(text: String) {
+    waitUntil(timeoutMillis = 15_000) {
+        onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+    }
+}
+
+private fun exercise(name: String) = ExerciseEntity(
+    name = name,
+    type = ExerciseTypeEntity.WEIGHTED,
+    description = null,
+    imagePath = null,
+    archived = false,
+    createdAt = 1_793_664_000_000,
+    archivedAt = null,
+    lastAdhocSets = null,
+)
 
 private fun training(name: String, archived: Boolean) = TrainingEntity(
     name = name,

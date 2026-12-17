@@ -493,7 +493,7 @@ Every layer changes the way transport §8 changed it, and every normative mentio
 
 - the `ForbiddenImport` and `WearDataLayerApiRule` `excludes` in `lint-rules/detekt.yml` (exact
   paths behind the leading `**/`) and the GUARD comments there;
-- `assert_wear_transport_gate.py`: `TRANSPORT_ALLOWLIST`, the pinned self-test literal, the module
+- `wearTransportGate`: `TRANSPORT_ALLOWLIST`, the pinned self-test literal, the module
   docstring and the messages that say "two";
 - the GUARD comments of the two existing allowlisted files and of `ReleaseRuntimeBoundaryTest.kt`
   (`app/wear/src/testRelease/.../ReleaseRuntimeBoundaryTest.kt:32`);
@@ -512,7 +512,7 @@ cross only through the two RPC files), transport Appendix D, and every ledger. T
 A Data Layer file lands in the same commit as its allowlist entries. Tests never spell the Data
 Layer package; they use constants declared in the allowlisted files or in `WearProtocol`.
 
-**Bundle gate G12** (`assert_play_bundle.py`, `documentation/ci-cd.md`). Wear: exactly one
+**Bundle gate G12** (`assert_play_bundle.rb`, `documentation/ci-cd.md`). Wear: exactly one
 `<service>` has an intent filter with the action `com.google.android.gms.wearable.MESSAGE_RECEIVED`.
 It is `android:exported="true"`, neither it nor the application sets `android:enabled` to anything
 but `true`, neither declares an `android:permission`, and the filter's data is exactly scheme
@@ -663,9 +663,9 @@ Added by the 2026-10-06 amendment (PR-S2), phone:
   both times written as literals in the test, never through `CHANGE_SETTLE_MS`. Every existing
   notifier test keeps reading the constant (F32) and passes unchanged.
 
-Gates: `assert_wear_transport_gate.py --self-test` covers all four paths with the existing cases
+Gates: `./gradlew -p lint-rules/project-checks wearTransportSelfTest` covers all four paths with the existing cases
 (allowlisted file passes; sibling, path-suffix and directory-prefix fail; a suppression inside an
-allowlisted file fails); `assert_play_bundle.py --self-test` gains the G12 fixtures.
+allowlisted file fails); `assert_play_bundle.rb --self-test` gains the G12 fixtures.
 
 ### 10.2 Named mutations
 
@@ -863,7 +863,7 @@ Documentation and comments in PR-S2, none of which changes behavior:
 - `documentation/ci-cd.md:75-78`: the storeRelease boundary step also proves that the release
   factory's runtime forwards the phone's change signal (the release boundary test, M-S20's named
   test, runs only there); `:183`, G9: the Wear item names `WearProtocol.WATCH_CAPABILITY`;
-- `assert_wear_transport_gate.py`: the messages at `:615-616` and `:634` say "Data Layer
+- `wearTransportGate`: the messages at `:615-616` and `:634` say "Data Layer
   allowlist" and the one at `:631` says "on the Data Layer allowlist", instead of "transport
   allowlist" and "transport-allowlisted"; the docstring's short line at `:52` is rewrapped;
 - `WearDataLayerApiRule.kt`: the issue description (`:41-43`) and the report message (`:109-111`)

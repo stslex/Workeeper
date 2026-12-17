@@ -398,7 +398,7 @@ Prove the following known negatives on the implemented tree, then rerun their re
 | Remove Settings Native workflow task, link check, or oracle identity | Corresponding workflow/oracle check fails |
 | Drop or duplicate a Settings test from a copied result fixture | Exact-identity gate rejects it |
 
-For mutations use [mutation_harness.py](../mockups/mutation_harness.py), with fresh forced
+For mutations use [mutation_harness.rb](../mockups/mutation_harness.rb), with fresh forced
 Gradle execution where applicable. A compile failure is INVALID, not a meaningful RED.
 For Python/file-fixture checks use the existing safe harness facilities or byte-and-mode
 snapshot/restore in a finally block when that harness cannot score the check. Never restore

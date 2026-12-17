@@ -40,6 +40,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.uuid.Uuid
 
 internal class LiveWorkoutInteractorImplTest {
@@ -340,6 +342,11 @@ internal class LiveWorkoutInteractorImplTest {
         val result = interactor.finishSession(sessionUuid)
 
         assertEquals(null, result)
+
+        val failure = IllegalStateException("transaction rolled back")
+        sessionRepository.finishSessionAtomic.on(sessionUuid, ANY, ANY, ANY, ANY) { throw failure }
+        val thrown = assertFailsWith<IllegalStateException> { interactor.finishSession(sessionUuid) }
+        assertSame(failure, thrown)
     }
 
     @Test
@@ -400,7 +407,10 @@ internal class LiveWorkoutInteractorImplTest {
             trainingExerciseRepository.getPlans.on(trainingUuid, listOf("ex-attached", "ex-one-off")) {
                 mapOf("ex-attached" to null)
             }
-            exerciseRepository.getAdhocPlans.on(ANY) { emptyMap() }
+            val fallback = PlanSetDataModel(weight = 72.5, reps = 8, type = SetTypeDataModel.WORK)
+            exerciseRepository.getAdhocPlans.on(listOf("ex-attached", "ex-one-off")) {
+                mapOf("ex-one-off" to listOf(fallback))
+            }
 
             val snapshot = interactor.loadSession(sessionUuid)
 
@@ -408,9 +418,11 @@ internal class LiveWorkoutInteractorImplTest {
                 .associateBy { it.performed.exerciseUuid }
             assertEquals(true, byExercise["ex-attached"]?.isPlanAttached)
             assertEquals(false, byExercise["ex-one-off"]?.isPlanAttached)
-            // Both have a null plan — proving the flag did not come from plan nullability.
             assertEquals(null, byExercise["ex-attached"]?.planSets)
-            assertEquals(null, byExercise["ex-one-off"]?.planSets)
+            assertEquals(
+                listOf(PlanSetDomain(weight = 72.5, reps = 8, type = SetTypeDomain.WORK)),
+                byExercise["ex-one-off"]?.planSets,
+            )
         }
 
     @Test

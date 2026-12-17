@@ -1389,11 +1389,44 @@ internal class AppRuntimeReplacementTest {
         }
 
     @Test
-    fun `restart-process policy keeps UI and worker admission closed until restart`() =
+    fun restartWaitsForUi() = verifyRestartDrain(HeldAccess.UI)
+
+    @Test
+    fun restartWaitsForBackup() = verifyRestartDrain(HeldAccess.BACKUP)
+
+    @Test
+    fun restartWaitsForWear() = verifyRestartDrain(HeldAccess.WEAR)
+
+    private enum class HeldAccess { UI, BACKUP, WEAR }
+
+    private fun verifyRestartDrain(last: HeldAccess) =
         runtimeTest(replacementPolicy = ReplacementPolicy.RestartProcess) { runtime ->
             val genOne = runtime.currentGeneration
 
-            val outcome = runtime.replace(restoreOperation(sourceFile()))
+            val ui = requireNotNull(runtime.admitUiGeneration(genOne.id))
+            val backup = requireNotNull(runtime.awaitBackupWorkLease())
+            val wear = requireNotNull(runtime.awaitWearBridgeWorkLease())
+            val replacement = async { runtime.replace(restoreOperation(sourceFile())) }
+
+            fun assertWaiting() {
+                runCurrent()
+                assertFalse(replacement.isCompleted)
+                assertFalse(protocolLog.contains("close"))
+                assertFalse(protocolLog.contains("swap"))
+                assertEquals(0, processRestarts)
+            }
+
+            val access = HeldAccess.entries.sortedBy { it == last }
+            for (held in access) {
+                assertWaiting()
+                when (held) {
+                    HeldAccess.UI -> runtime.releaseUiGeneration(ui)
+                    HeldAccess.BACKUP -> backup.release()
+                    HeldAccess.WEAR -> wear.release()
+                }
+            }
+            val outcome = replacement.await()
+            assertTrue(protocolLog.indexOf("close") in 0 until protocolLog.indexOf("swap"))
 
             val completed = assertInstanceOf(ReplacementOutcome.Completed::class.java, outcome)
             assertNull(completed.generation, "no in-process successor under RestartProcess")

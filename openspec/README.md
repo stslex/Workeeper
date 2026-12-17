@@ -36,7 +36,7 @@ review and delivery. Write repository artifacts in English.
   remove retired ones from the current inventory. Preserve historical records. Keep module
   and workflow ownership rows in step with settings.gradle.kts and GitHub Actions.
 - Update the [evidence table](verification/README.md) when a scenario or its check changes.
-  Run `python3 .github/scripts/check_openspec.py` from the repository root. This checks structure,
+  Run `node .github/scripts/check_openspec.mjs` from the repository root. This checks structure,
   inventory and references. Reviewers still compare scenarios with implementation and tests.
   The maintainer merges the PR.
 

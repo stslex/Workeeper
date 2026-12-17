@@ -4,8 +4,13 @@ package io.github.stslex.workeeper.di
 import android.content.Context
 import dev.zacsweers.metro.createGraphFactory
 import io.github.stslex.workeeper.core.core.coroutine.scope.AppScopeLifetime
+import io.github.stslex.workeeper.core.ui.mvi.BaseStore
+import io.github.stslex.workeeper.core.ui.mvi.handler.HandlerCreator
+import io.github.stslex.workeeper.core.ui.navigation.Navigator
 import io.github.stslex.workeeper.core.ui.navigation.Screen
 import io.github.stslex.workeeper.feature.exercise.di.ExerciseGraph
+import io.github.stslex.workeeper.feature.exercise.ui.mvi.store.ExerciseStore.Action
+import io.github.stslex.workeeper.feature.exercise.ui.mvi.store.ExerciseStoreImpl
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.resetMain
@@ -18,6 +23,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.lang.reflect.Modifier
 
 /**
  * Identity claims for the exercise `@GraphExtension`: two qualified dispatchers, the app-scoped
@@ -112,6 +118,12 @@ internal class ExerciseExtensionIdentityTest {
         )
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun ExerciseStoreImpl.handlers(): HandlerCreator<Action> {
+        val field = BaseStore::class.java.getDeclaredField("handlerCreator").apply { isAccessible = true }
+        return field.get(this) as HandlerCreator<Action>
+    }
+
     @Test
     fun `each extension carries its own route arg into the store state`() {
         val appGraph = buildAppGraph()
@@ -120,6 +132,15 @@ internal class ExerciseExtensionIdentityTest {
         val second = appGraph.exercise("ex-2").exerciseStore
 
         assertNotSame(first, second, "each createExerciseGraph(screen) must build a distinct Store")
+        val firstHandlers = first.handlers()
+        val secondHandlers = second.handlers()
+        val navigation = firstHandlers(Action.Navigation.Back)
+        assertSame(navigation, firstHandlers(Action.Navigation.OpenSession("session")))
+        assertNotSame(navigation, secondHandlers(Action.Navigation.Back))
+        val click = Action.Click.OnImageThumbnailClick
+        assertNotSame(firstHandlers(click), secondHandlers(click))
+        val retained = navigation.javaClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+        assertEquals(listOf(Navigator::class.java), retained.map { it.type })
         assertEquals(
             "ex-1",
             first.state.value.uuid,

@@ -57,7 +57,7 @@ official `android-wear` image; API 36 uses `android-wear-signed`. Install those 
 before preparing a profile.
 
 ```bash
-python3 documentation/wear-emulator-acceptance/prepare_avd.py \
+ruby documentation/wear-emulator-acceptance/prepare_avd.rb \
   --sdk "$ANDROID_SDK_ROOT" \
   --avd-home /private/tmp/workeeper-wear-acceptance-avds \
   --api 30 --dp 192
@@ -73,7 +73,7 @@ distribution-specific application IDs intentionally match.
 Configure each cell before its trial:
 
 ```bash
-python3 documentation/wear-emulator-acceptance/configure_cell.py \
+ruby documentation/wear-emulator-acceptance/configure_cell.rb \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --locale ru --scale 1.24 --package io.github.stslex.workeeper.dev \
   --output /private/tmp/wear-acceptance-results/api36-192-ru-1.24-setup.json
@@ -105,7 +105,7 @@ The lifecycle runner rejects a calibration that does not report that measured ti
 
 If the selected emulator reports the sensor HAL abort
 `activationOnChangeSensorEvent:231: unexpected sensor type: 26`, retain its crash log and
-sensor subscribers before changing settings. `configure_cell.py --disable-tilt-to-wake`
+sensor subscribers before changing settings. `configure_cell.rb --disable-tilt-to-wake`
 records and disables the system `ambient_tilt_to_wake` setting while keeping ambient on.
 This is an optional emulator workaround: verify HAL stability and genuine key-driven
 sleep/wake again and identify the workaround in the report. Wrist-gesture wake is not
@@ -123,22 +123,22 @@ checkout. The runner never builds, installs or starts an AVD: install the record
 on the explicitly selected, already prepared emulator first.
 
 ```bash
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py plan \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb plan \
   --cohort /private/tmp/wear-acceptance-results/cohort-01 \
   --apk app/wear/build/outputs/apk/dev/debug/wear-dev-debug.apk \
   --test-apk app/wear/build/outputs/apk/androidTest/dev/debug/wear-dev-debug-androidTest.apk
 
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py run-cell \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb run-cell \
   --cohort /private/tmp/wear-acceptance-results/cohort-01 \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --cell api36-192-ru-1.24
 
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py run-lifecycle \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb run-lifecycle \
   --cohort /private/tmp/wear-acceptance-results/cohort-01 \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --api 36 --scenario death-disconnect --repetition 1
 
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py run-ambient-expiry \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb run-ambient-expiry \
   --cohort /private/tmp/wear-acceptance-results/cohort-01 \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --api 36 --editor reps
@@ -282,7 +282,7 @@ with `api30-192-ru-1.24` on API 30. The command intentionally returns partial/`B
 its UI matrix row, so review all selected invocation results before attesting the smoke:
 
 ```bash
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py run-cell \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb run-cell \
   --cohort /private/tmp/wear-acceptance-results/store-smoke \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --cell api36-192-ru-1.24 \
@@ -358,13 +358,13 @@ visual evidence explicitly and keep that manual observation `BLOCKED`. Screensho
 support static visual inspection, but cannot stand in for the requested transition video.
 
 ```bash
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py record-manual \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb record-manual \
   --cohort /private/tmp/wear-acceptance-results/cohort-01 \
   --case manual/api36/system-tile --status BLOCKED \
   --reason "System Tile observation is incomplete; see the attached capture log." \
   --artifact /private/tmp/wear-acceptance-results/system-tile-capture.log
 
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py report \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb report \
   --cohort /private/tmp/wear-acceptance-results/cohort-01
 ```
 
@@ -420,19 +420,19 @@ cannot establish those measurements.
 
 ## Store screenshots
 
-`store_screenshots.py` captures the Wear store listing screenshots
+`store_screenshots.rb` captures the Wear store listing screenshots
 ([wear-release-pipeline.md](../feature-specs/wear-release-pipeline.md) §7.4). They are store assets,
 not acceptance evidence: a capture says nothing about a matrix cell. Prepare an API 36 240dp AVD
-with `prepare_avd.py` in an isolated AVD home, boot it, install the store-flavored debug APK
+with `prepare_avd.rb` in an isolated AVD home, boot it, install the store-flavored debug APK
 (`app/wear/build/outputs/apk/store/debug/wear-store-debug.apk`, package `io.github.stslex.workeeper`),
-run `configure_cell.py --locale en --scale 1.0 --package io.github.stslex.workeeper` and grant
+run `configure_cell.rb --locale en --scale 1.0 --package io.github.stslex.workeeper` and grant
 POST_NOTIFICATIONS. Then, with the target directory empty:
 
 ```bash
-python3 documentation/wear-emulator-acceptance/store_screenshots.py \
+ruby documentation/wear-emulator-acceptance/store_screenshots.rb \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --output fastlane/metadata-wear/android/en-US/images/wearScreenshots
-python3 .github/scripts/assert_store_screenshots.py \
+ruby .github/scripts/assert_store_screenshots.rb \
   fastlane/metadata-wear/android/en-US/images/wearScreenshots
 ```
 
@@ -443,7 +443,7 @@ acknowledged headless `refresh`), the reps editor opened from it, the system Til
 watch shows the ambient screen. screencap returns RGBA; the script requires every pixel opaque and
 drops the alpha channel, so the files are RGB PNGs of the same pixels. It prints a JSON record of
 the device, the installed package and each file's sha256; keep it with the change that commits the
-files. Run `documentation/personal_data_gate.py` before committing.
+files. Run `./gradlew -p lint-rules/project-checks personalDataGate` before committing.
 
 ## Lifecycle observations and limits
 
@@ -452,7 +452,7 @@ enforcing SELinux denied that signal. To make a separate, explicit attempt on an
 with that restriction, the runner supports:
 
 ```bash
-python3 documentation/wear-emulator-acceptance/adb_acceptance.py run-lifecycle \
+ruby documentation/wear-emulator-acceptance/adb_acceptance.rb run-lifecycle \
   --cohort /private/tmp/wear-acceptance-results/api30-term-attempt \
   --adb "$ANDROID_SDK_ROOT/platform-tools/adb" --serial "$SERIAL" \
   --api 30 --scenario death-fresh --repetition 1 --death-signal term-default
@@ -529,7 +529,7 @@ Run Gradle commands sequentially:
 
 Each protective check needs its named mutation and an intended assertion failure; compile
 errors, cached tasks and missing XML are not negative-control success. Mutation execution
-must use [the byte-restoring harness](../mockups/mutation_harness.py). The seven
+must use [the byte-restoring harness](../mockups/mutation_harness.rb). The seven
 [receiver controls](receiver_mutations.json) specify the exact source replacement, task
 and expected JUnit identity. They cover acknowledgment, the scenario/action allowlists,
 unordered rejection, Activity launch, debug permission and the release manifest boundary.
@@ -544,7 +544,7 @@ Run their baseline, controls and restored baseline serially:
 ```bash
 ./gradlew :app:wear:verifyEmulatorAcceptanceRunner \
   --rerun-tasks --no-build-cache --no-configuration-cache --console=plain
-python3 documentation/wear-emulator-acceptance/run_mutations.py \
+ruby documentation/wear-emulator-acceptance/run_mutations.rb \
   --cases documentation/wear-emulator-acceptance/parser_mutations.json \
   --output /private/tmp/wear-acceptance-results/parser-controls
 ./gradlew :app:wear:verifyEmulatorAcceptanceRunner \
@@ -607,7 +607,7 @@ Report application defects before preparing a separate application fix.
 After recording the case receipts, generate the validated human-readable report and summary XML:
 
 ```bash
-python3 documentation/wear-emulator-acceptance/render_report.py --cohort "$COHORT"
+ruby documentation/wear-emulator-acceptance/render_report.rb --cohort "$COHORT"
 ```
 
 This writes `report.md`, `report.html` (with links to original PNGs) and `report.xml` at the

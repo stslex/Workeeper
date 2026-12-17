@@ -22,8 +22,11 @@ import io.github.stslex.workeeper.core.data.database.snapshot.DatabaseSnapshotPr
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -203,6 +206,41 @@ internal class BackupWorkerTest {
         coVerify { preferences.setLastError(BackupErrorCode.NetworkUnavailable) }
         coVerify(exactly = 0) { autoBackupController.cancelPeriodic() }
         coVerify(exactly = 0) { notificationHelper.showAuthPaused() }
+    }
+
+    @Test
+    fun signedOutAndQuotaFailuresAreTerminal() = runBlocking {
+        for ((failure, code) in listOf(
+            BackupError.NotAuthenticated to BackupErrorCode.NotAuthenticated,
+            BackupError.StorageQuotaExceeded to BackupErrorCode.StorageQuotaExceeded,
+        )) {
+            coEvery { backupStorage.uploadBackup(any(), any()) } returns BackupResult.Failure(failure)
+            assertEquals(ListenableWorker.Result.failure(), makeWorker().doWork())
+            coVerify(exactly = 1) { preferences.setLastError(code) }
+        }
+    }
+
+    @Test
+    fun binaryFailureAwaitsExportAndRetainsRetryWhenExportThrows() = runBlocking {
+        coEvery { backupStorage.uploadBackup(any(), any()) } returns
+            BackupResult.Failure(BackupError.NetworkUnavailable)
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        coEvery { snapshotExportRunner.runIfEligibleAwaiting() } coAnswers {
+            entered.complete(Unit)
+            finish.await()
+            error("export failed")
+        }
+        val result = async { makeWorker().doWork() }
+        try {
+            withTimeout(10_000) { entered.await() }
+            assertTrue(!result.isCompleted)
+            assertEquals(0, application.acquiredLeases.single().releaseCount.get())
+        } finally {
+            finish.complete(Unit)
+        }
+        assertEquals(ListenableWorker.Result.retry(), result.await())
+        assertEquals(1, application.acquiredLeases.single().releaseCount.get())
     }
 
     @Test

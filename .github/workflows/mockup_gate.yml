@@ -1,7 +1,7 @@
 name: v3 Mockup Appearance Gate
 
 # `documentation/mockups/pass2d.html` is the appearance contract the eight screens of the v3 arc are
-# built from, and nothing else in CI reads HTML. `documentation/mockups/shell_gate.py` is the
+# built from, and nothing else in CI reads HTML. `documentation/mockups/shell_gate.rb` is the
 # instrument that does — nine checks, two of them driven through a real browser — and until this
 # workflow it ran by hand, which is the standing B9 names: the contract was verified whenever
 # somebody remembered to verify it.
@@ -28,7 +28,7 @@ on:
   # reason stands alone regardless: `master` does not contain `documentation/mockups/` at all (it sits at
   # v1.48.0, 282 commits behind `dev`), so there is no baseline blob to read. Measured, not assumed:
   #
-  #     $ shell_gate.py --base $(git rev-parse origin/master)
+  #     $ shell_gate.rb --base $(git rev-parse origin/master)
   #     shell_gate: git show b315fb90…:documentation/mockups/pass2d.html failed:
   #     fatal: path 'documentation/mockups/pass2d.html' exists on disk, but not in 'b315fb90…'
   #     EXIT=1
@@ -97,15 +97,6 @@ jobs:
           # `f52462c7` and `9139d8c8`. Under a shallow clone every one of those dies as
           # `fatal: invalid object name` — exit 1, before a single check runs.
           fetch-depth: 0
-
-      # Explicit, not inherited. The script's floor is Python 3.12: it puts a backslash inside an
-      # f-string replacement field, which is a SyntaxError before PEP 701. The runner image happens
-      # to ship 3.12 today; pinning it means an image move announces itself here as a setup failure
-      # rather than as a syntax error in a gate script nobody touched.
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
 
       # Checks 7 and 8 render the file in a real browser, and they are the only instrument in this
       # repo that can see the class of escape the gate was built for: six structural checks
@@ -286,7 +277,7 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/known-negative.log"
           STATUS=0
-          python3 documentation/mockups/shell_gate.py --target f52462c7 > "$LOG" 2>&1 || STATUS=$?
+          ruby documentation/mockups/shell_gate.rb --target f52462c7 > "$LOG" 2>&1 || STATUS=$?
           cat "$LOG"
           if [ "$STATUS" -eq 0 ]; then
             echo "::error::the known negative went GREEN (exit 0). --target f52462c7 must reproduce"
@@ -325,7 +316,7 @@ jobs:
           if [ -n "$ALLOW" ]; then
             # Unquoted deliberately: the filtered token list must become separate argv entries.
             # shellcheck disable=SC2086
-            python3 documentation/mockups/shell_gate.py --base "$BASE" -v --allow-root-change $ALLOW
+            ruby documentation/mockups/shell_gate.rb --base "$BASE" -v --allow-root-change $ALLOW
           else
-            python3 documentation/mockups/shell_gate.py --base "$BASE" -v
+            ruby documentation/mockups/shell_gate.rb --base "$BASE" -v
           fi

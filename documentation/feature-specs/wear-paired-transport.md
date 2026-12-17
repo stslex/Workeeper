@@ -421,7 +421,7 @@ Every layer keeps its ban for every other file:
    ForbiddenImport's other entries; review covers that.
 2. **`WearDataLayerApiRule`:** the same two `excludes` entries. If ASM-3 fails, add an exact-path
    option to the rule with its own tests instead.
-3. **`assert_wear_transport_gate.py`:** the exact-path authority. Check 1 gains an exemption set
+3. **`wearTransportGate`:** the exact-path authority. Check 1 gains an exemption set
    holding the two repository paths as exact strings (no prefixes, no globs); the `lint-rules/`
    exemption stays as it is; checks 2 and 3 are unchanged, so a suppression inside an allowlisted
    file still fails. `--self-test` gains the cases of §10.3.
@@ -466,7 +466,7 @@ Every layer keeps its ban for every other file:
    `app/app` is a library they consume) sets `google_analytics_adid_collection_enabled` to `false`
    and removes `com.google.android.gms.permission.AD_ID` with `tools:node="remove"` (the Wear
    manifest needs the `tools` namespace declared). The meta-data is required as well: below
-   Android 13 the advertising ID is readable without the permission. `assert_play_bundle.py`
+   Android 13 the advertising ID is readable without the permission. `assert_play_bundle.rb`
    gains a check G8, "no `AD_ID` permission in the base manifest", for both roles, with self-test
    fixtures. G8 sees only the store phone and Wear bundles; `app/dev` is covered by review.
    Amendment 2026-09-30: the same manifests also remove `android.permission.ACCESS_ADSERVICES_AD_ID`
@@ -567,7 +567,7 @@ Each is applied, run RED with the command and exit code recorded, restored, and 
 
 ### 10.3 Gate self-test additions
 
-`assert_wear_transport_gate.py --self-test` proves: an allowlisted file naming the package passes;
+`./gradlew -p lint-rules/project-checks wearTransportSelfTest` proves: an allowlisted file naming the package passes;
 a sibling file in the same directory fails; a file whose path merely ends with an allowlisted path
 fails; a suppression inside an allowlisted file fails.
 

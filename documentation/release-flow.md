@@ -172,7 +172,7 @@ Triggered when there are merged features in `dev` ready to ship.
    3. Computes new version: bumps `Y`, sets `Z = 0`, bumps `versionCode +1` (e.g., `1.5.0 → 1.6.0`, code `42 → 43`).
    4. Makes the bump commit `chore: bump to v.1.6.0 (code 43)` through GitHub's REST Git database API with the workflow token: a blob, a tree and a commit whose only parent is `dev` HEAD, with no author, committer or signature, so GitHub signs it as `github-actions[bot]`. The blob and the tree must equal the ones computed locally.
    5. Creates branch `release/release-v.1.6.0` at that commit with `PUSH_TOKEN`, so the branch is born with its bump. GitHub refuses a branch that already exists. The workflow token could not create it, for two reasons ([release-signing.md](feature-specs/release-signing.md) F15, F16): creating a ref at a commit whose `.github/workflows` differ from `master` may need the `workflow` scope, which the workflow token can never hold, and, unless the `all` ruleset sets `do_not_enforce_on_create`, only its bypass actors, the owner among them, may create a branch at a commit that has not passed its checks.
-   6. Proves the commit with `release_bump_guard.py`: verified, `dev` HEAD as its only parent, `gradle/libs.versions.toml` as its only file. It reads the commit again while GitHub has not checked the signature yet. A commit that does not pass stops the cut (§8.13).
+   6. Proves the commit with `release_bump_guard.rb`: verified, `dev` HEAD as its only parent, `gradle/libs.versions.toml` as its only file. It reads the commit again while GitHub has not checked the signature yet. A commit that does not pass stops the cut (§8.13).
    7. Opens a PR `release/release-v.1.6.0 → master` titled `Release v.1.6.0`.
 
    A cut that does not open its PR (a failure, a cancel, a timeout) deletes the branch it created, and only that one. With `dry_run: true` the cut runs steps 1–6 on a throwaway branch `ci/bump-dry-run-<run id>`, deletes it and opens no PR; the run's artifact `bump-commit-attempt-<n>` holds the commit it proved.
@@ -197,7 +197,7 @@ Triggered when there are merged features in `dev` ready to ship.
       - **Branch ↔ TOML coherence**: parses version from branch name, reads TOML, fails if they don't match (§4.4 invariant 1).
       - **versionCode ↔ master coherence**: fetches master's `gradle/libs.versions.toml` and fails if the release branch's `versionCode` is not strictly greater (§4.4 invariant 2). Catches concurrent-release-and-hotfix collisions before fastlane (see §6.4); recovery in §8.6.
       - **PR lookup**: finds the open release PR, exposes its number as `needs.guard.outputs.pr_number`.
-      - **Release PR check**: `release_pr_guard.py` reads the PR with `PUSH_TOKEN` and fails unless it can merge at the pinned SHA: `mergeable` is `MERGEABLE`, `mergeStateStatus` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, and its head is the pinned SHA. While GitHub has not computed it (`UNKNOWN`), the step reads the PR again, up to 6 times, 10 s apart. The deploy job runs the same check again right before the upload (step 5), which catches a push to the release branch, or a rule change, during the build and UI tests. A failure stops the release with nothing uploaded (§8.11).
+      - **Release PR check**: `release_pr_guard.rb` reads the PR with `PUSH_TOKEN` and fails unless it can merge at the pinned SHA: `mergeable` is `MERGEABLE`, `mergeStateStatus` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, and its head is the pinned SHA. While GitHub has not computed it (`UNKNOWN`), the step reads the PR again, up to 6 times, 10 s apart. The deploy job runs the same check again right before the upload (step 5), which catches a push to the release branch, or a rule change, during the build and UI tests. A failure stops the release with nothing uploaded (§8.11).
    2. Calls `android_build_unified.yml` in full mode on the pinned SHA unless `skip_buid_checks` is true.
    3. Calls `ui_tests.yml` with `test_suite: smoke` and `ios_ui_tests.yml` on that SHA unless `skip_ui_tests` is true. Both must pass even on a build-only skip (§7.3).
    4. Stops at the `production` GitHub Environment for manual approval (required reviewer = developer).
@@ -402,7 +402,7 @@ Run 38878876601 (2026-10-16) illustrates why the guard is checked independently.
 rejected a `BLOCKED` release PR (§8.11), leaving its dependents skipped. The deployment
 condition at the time accepted those skips. Only the pre-upload PR recheck stopped the upload.
 
-Run `python3 -m unittest discover -s .github/scripts -p 'test_deploy_retry.py' -v` to
+Run `ruby .github/scripts/test_deploy_retry.rb` to
 check the workflow offline. It tests job scheduling and all 256 flag/result combinations.
 Exactly four must qualify under valid guard conditions and zero with an invalid guard,
 missing SHA or cancellation. No deployment or production credentials are needed.
@@ -517,7 +517,7 @@ supply overwrites every listing text and replaces every image type the repositor
 
 **State:** phone: nothing was uploaded, tagged or merged (§8.1 applies). Wear: the phone release is complete (§8.7 applies).
 
-**Recovery:** the run's `listing-drift-phone-attempt-<n>` or `listing-drift-wear-attempt-<n>` artifact (one per run attempt) holds Play's state of the drifted items, laid out like the repository (`fastlane/metadata/...`, `fastlane/metadata-wear/...`), plus `drift.json` with every verdict and `fetched.json` with each downloaded image's sha256. To adopt it, unpack it and run `python3 .github/scripts/listing_drift.py adopt --out <unpacked directory>` from the repository root. That deletes the repository's files of every drifted image item (so an image or screenshot type Play no longer has, or has fewer of, is removed too) and copies Play's files in.
+**Recovery:** the run's `listing-drift-phone-attempt-<n>` or `listing-drift-wear-attempt-<n>` artifact (one per run attempt) holds Play's state of the drifted items, laid out like the repository (`fastlane/metadata/...`, `fastlane/metadata-wear/...`), plus `drift.json` with every verdict and `fetched.json` with each downloaded image's sha256. To adopt it, unpack it and run `ruby .github/scripts/listing_drift.rb adopt --out <unpacked directory>` from the repository root. That deletes the repository's files of every drifted image item (so an image or screenshot type Play no longer has, or has fewer of, is removed too) and copies Play's files in.
 
 "Re-run failed jobs" replays the run's pinned commit, so an adoption committed afterwards never reaches it.
 
@@ -565,7 +565,7 @@ The upload succeeded and the tag was pushed, but `master`'s ruleset refused `gh 
 
 ### 8.13 Cut failed: the bump commit is not verified
 
-`release_bump_guard.py` did not pass the bump commit by its last read (§6.1 step 1.6). The run log prints the commit's `verified` and `verification.reason`, its parents and its files.
+`release_bump_guard.rb` did not pass the bump commit by its last read (§6.1 step 1.6). The run log prints the commit's `verified` and `verification.reason`, its parents and its files.
 
 **State:** nothing was opened, and the cut deleted the branch it created; if its last step reports that it could not, delete the branch by hand (§8.4). The unreferenced commit stays in GitHub's object store, which is harmless.
 

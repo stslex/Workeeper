@@ -2,7 +2,8 @@
   "core:ui:mvi": {
     "io.github.stslex.workeeper.core.ui.mvi.StoreGenerationJoinTest": [
       "aStoreJobStartedViaLaunchDefaultIsJoinedByTheGenerationLifetime()",
-      "actionsAfterDisposalAreRejected()"
+      "actionsAfterDisposalAreRejected()",
+      "ownerClearAfterExplicitDisposalRunsCleanupOnce()"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.StoreEventPressureTest": [
       "everyEventSubmittedUnderBufferPressureIsObservedExactlyOnce()"
@@ -18,7 +19,8 @@
     "io.github.stslex.workeeper.core.ui.mvi.performance.AndroidPerformanceProviderTest": [
       "theAndroidPlatformBackendIsTheFirebaseOneAndNotANoOp()",
       "theCommonFacadeRoutesEveryActionThroughTheAndroidFirebaseRouter()",
-      "theComposableAndroidScreenProviderKeepsTheFirebaseAdapter()"
+      "theComposableAndroidScreenProviderKeepsTheFirebaseAdapter()",
+      "stoppingRenderingPublishesAvailableCountersBeforeStoppingTheTrace()"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.LaunchFailureRecordingTest": [
       "anActionFailureIsRecordedOnceBeforeOnErrorReceivesIt()",

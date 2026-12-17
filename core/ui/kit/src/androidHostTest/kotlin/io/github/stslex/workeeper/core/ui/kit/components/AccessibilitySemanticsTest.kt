@@ -4,6 +4,7 @@ package io.github.stslex.workeeper.core.ui.kit.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -43,14 +44,16 @@ internal class AccessibilitySemanticsTest {
 
     @Test
     fun accessibilityPropertiesTheRebuildsCouldDrop() = runComposeUiTest {
+        val field = mutableStateOf("")
         setContent {
             AppTheme {
                 Column {
                     AppTextField(
                         modifier = Modifier.testTag(FIELD_ERRORED),
-                        value = "",
-                        onValueChange = {},
-                        isError = true,
+                        value = field.value,
+                        onValueChange = { field.value = it },
+                        isError = field.value.isBlank(),
+                        accessibilityLabel = NAME_LABEL,
                     )
                     AppTextField(
                         modifier = Modifier.testTag(FIELD_CLEAN),
@@ -156,6 +159,12 @@ internal class AccessibilitySemanticsTest {
                 )
             },
         )
+
+        val label = SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(NAME_LABEL))
+        onNodeWithTag(FIELD_ERRORED).assert(label)
+        runOnIdle { field.value = "Press" }
+        waitForIdle()
+        onNodeWithTag(FIELD_ERRORED).assert(label).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
     }
 
     private fun hasCustomActions(label: String) = SemanticsMatcher("offers «$label»") { node ->

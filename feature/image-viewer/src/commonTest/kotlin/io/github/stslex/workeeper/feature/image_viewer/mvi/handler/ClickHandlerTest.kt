@@ -116,7 +116,7 @@ internal class ClickHandlerTest {
 
         handler.invoke(Action.Click.OnDoubleTap)
 
-        assertEquals(State.DOUBLE_TAP_TARGET_SCALE, store.state.value.scale)
+        assertEquals(2.5f, store.state.value.scale)
         assertEquals(0f, store.state.value.offsetX)
         assertEquals(0f, store.state.value.offsetY)
     }
@@ -133,7 +133,7 @@ internal class ClickHandlerTest {
 
         handler.invoke(Action.Click.OnDoubleTap)
 
-        assertEquals(State.MIN_SCALE, store.state.value.scale)
+        assertEquals(1f, store.state.value.scale)
         assertEquals(0f, store.state.value.offsetX)
         assertEquals(0f, store.state.value.offsetY)
     }

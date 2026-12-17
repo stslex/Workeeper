@@ -34,6 +34,11 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
 
+      - name: Set up Ruby for verification
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
       - name: Report iOS UI checkout
         run: git rev-parse HEAD 'HEAD^{tree}'
 
@@ -70,7 +75,7 @@ jobs:
 
       - name: Compute the Kotlin/Native cache key
         id: konan_key
-        run: python3 .github/scripts/kmp_native_cache_key.py
+        run: ruby .github/scripts/kmp_native_cache_key.rb
 
       - name: Restore Kotlin/Native toolchain
         id: konan
@@ -105,10 +110,10 @@ jobs:
         shell: bash
         run: |
           source .github/scripts/with_ios_simulator.sh
-          python3 .github/scripts/prove_ios_install_epoch_sync.py --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+          ruby .github/scripts/prove_ios_install_epoch_sync.rb --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
 
       - name: Run installed-app UI suite and Phase 9 crash/replacement scenarios
-        run: python3 .github/scripts/run_ios_app.py
+        run: ruby .github/scripts/run_ios_app.rb
 
       - name: Upload iOS UI and sync evidence
         if: always()

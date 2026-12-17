@@ -143,7 +143,7 @@ jobs:
               echo "::error::Could not read release PR #$PR_NUMBER. Nothing was uploaded. See release-flow.md §8.11."
               exit 1
             fi
-            python3 .github/scripts/release_pr_guard.py --pr "$RUNNER_TEMP/release-pr.json" --head "$PINNED_SHA" \
+            ruby .github/scripts/release_pr_guard.rb --pr "$RUNNER_TEMP/release-pr.json" --head "$PINNED_SHA" \
               || decision=$?
             if [[ "$decision" -eq 0 ]]; then
               break
@@ -315,7 +315,7 @@ jobs:
               echo "::error::Could not read release PR #$PR_NUMBER. Nothing was uploaded. See release-flow.md §8.11."
               exit 1
             fi
-            python3 .github/scripts/release_pr_guard.py --pr "$RUNNER_TEMP/release-pr.json" --head "$PINNED_SHA" \
+            ruby .github/scripts/release_pr_guard.rb --pr "$RUNNER_TEMP/release-pr.json" --head "$PINNED_SHA" \
               || decision=$?
             if [[ "$decision" -eq 0 ]]; then
               break
@@ -372,7 +372,7 @@ jobs:
           # One name per attempt: upload-artifact@v4 fails on a name the run already holds, and a
           # "Re-run failed jobs" attempt keeps the earlier attempt's artifacts.
           name: listing-drift-phone-attempt-${{ github.run_attempt }}
-          # The role directory itself, so the artifact root is what `listing_drift.py adopt --out` reads.
+          # The role directory itself, so the artifact root is what `listing_drift.rb adopt --out` reads.
           path: build/listing-drift/phone/
           if-no-files-found: ignore
           retention-days: 30

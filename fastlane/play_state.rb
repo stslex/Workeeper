@@ -1,6 +1,6 @@
 # Read-only Play state for the release lanes (wear-release-pipeline.md §7.2 step 1, §8). Every edit
 # this opens is deleted, including on error, and nothing here decides anything: the lanes hand the
-# state to the Python helpers under .github/scripts/.
+# state to the Ruby checks under .github/scripts/.
 require "digest"
 require "fileutils"
 
@@ -65,7 +65,7 @@ module PlayState
     empty ? ["empty", []] : ["absent", nil]
   end
 
-  # The remote values of exactly the items a listing_drift.py plan names (§8): per language its text
+  # The remote values of exactly the items a listing_drift.rb plan names (§8): per language its text
   # fields, and per image type its images in Play's order with their sha256 and URL.
   def listing(client, plan)
     languages = plan.fetch("languages").to_h do |language, wanted|
@@ -84,8 +84,8 @@ module PlayState
     { "languages" => languages }
   end
 
-  # Downloads a DRIFT artifact's images (listing_drift.py fetch.json, paths relative to `into`) for
-  # `listing_drift.py adopt`.
+  # Downloads a DRIFT artifact's images (listing_drift.rb fetch.json, paths relative to `into`) for
+  # `listing_drift.rb adopt`.
   # Records the downloaded bytes' sha256 next to the API's, which is evidence for the spec's ASM-1.
   def download(fetch_list, into:, fetcher: method(:http_get))
     fetch_list.map do |item|

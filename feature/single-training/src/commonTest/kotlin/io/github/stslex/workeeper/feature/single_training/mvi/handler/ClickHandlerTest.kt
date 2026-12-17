@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
@@ -82,7 +83,7 @@ internal class ClickHandlerTest {
     /** Meaningful only while Save is never disabled (§26): a predicate would hide both. */
     @Test
     fun `OnSaveClick with blank name flips nameError — reachable`() {
-        stateFlow.value = stateFlow.value.copy(name = "")
+        stateFlow.value = stateFlow.value.copy(name = "  \t ")
         handler.invoke(Action.Click.OnSaveClick)
         assertTrue(stateFlow.value.nameError)
     }
@@ -367,6 +368,17 @@ internal class ClickHandlerTest {
                 ),
                 stateFlow.value.dialogState,
             )
+            if (name.isBlank()) {
+                handler.invoke(Action.Click.OnConflictResume)
+                assertEquals(
+                    Action.Navigation.OpenLiveWorkout(sessionUuid = "active-1", trainingUuid = "training-1"),
+                    store.consumed.single(),
+                )
+            } else {
+                handler.invoke(Action.Click.OnConflictDismiss)
+                assertTrue(store.consumed.isEmpty())
+            }
+            assertEquals(DialogState.Hidden, stateFlow.value.dialogState)
         }
     }
 
@@ -511,7 +523,12 @@ internal class ClickHandlerTest {
         handler.invoke(Action.Click.OnExerciseReorder(0, 1))
         assertEquals(listOf("ex-2", "ex-1"), stateFlow.value.exercises.map { it.exerciseUuid })
 
+        handler.invoke(Action.Click.OnExercisePlanAction("ex-1", PlanEditorBodyAction.OnAddSet))
+        assertTrue(!stateFlow.value.exercises.last().planSets.isNullOrEmpty())
+
         handler.invoke(Action.Click.OnConfirmDiscard)
+        assertTrue(stateFlow.value.exercises.all { it.planSets == null })
+        assertFalse(stateFlow.value.hasChanges)
 
         // Both the ORDER and the `position` field, which the read screen renders as "N.".
         assertEquals(listOf("ex-1", "ex-2"), stateFlow.value.exercises.map { it.exerciseUuid })
@@ -1152,6 +1169,11 @@ internal class ClickHandlerTest {
             DialogState.PermanentDeleteConfirm("confirm-title:", "confirm-body", "confirm-impact", "confirm-button"),
             stateFlow.value.dialogState,
         )
+        assertTrue(interactor.deletedTrainings.isEmpty())
+        handler.invoke(Action.Click.OnPermanentDeleteConfirm)
+        runCurrent()
+        assertEquals(listOf("training-1"), interactor.deletedTrainings)
+        assertEquals(Action.Navigation.Back, store.consumed.single())
     }
 
     /** D2: the confirm lands only on the menu it replaces; a dismissal in its window wins. */
@@ -1339,6 +1361,7 @@ internal class ClickHandlerTest {
         val conflicts = mutableMapOf<String, StartSessionConflict>()
         val createdTags = mutableMapOf<String, TagDomain>()
         val calls = mutableListOf<String>()
+        val deletedTrainings = mutableListOf<String>()
 
         override suspend fun getTraining(uuid: String): TrainingDomain? = called("getTraining", null)
 
@@ -1366,6 +1389,7 @@ internal class ClickHandlerTest {
         }
 
         override suspend fun permanentlyDelete(uuid: String) {
+            deletedTrainings += uuid
             called("permanentlyDelete", Unit)
         }
 

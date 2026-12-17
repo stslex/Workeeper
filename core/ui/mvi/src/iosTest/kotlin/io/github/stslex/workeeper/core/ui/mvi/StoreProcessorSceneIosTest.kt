@@ -6,6 +6,7 @@ package io.github.stslex.workeeper.core.ui.mvi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -25,13 +26,19 @@ import io.github.stslex.workeeper.core.ui.mvi.handler.HandlerCreator
 import io.github.stslex.workeeper.core.ui.mvi.holders.AnalyticsHolder
 import io.github.stslex.workeeper.core.ui.mvi.holders.LoggerHolder
 import io.github.stslex.workeeper.core.ui.mvi.performance.LocalScreenRenderRecorder
+import io.github.stslex.workeeper.core.ui.mvi.performance.NoOpPerformanceBackend
 import io.github.stslex.workeeper.core.ui.mvi.performance.ScreenRenderRecorder
+import io.github.stslex.workeeper.core.ui.mvi.performance.platformPerformanceBackend
 import io.github.stslex.workeeper.core.ui.mvi.processor.rememberMetroStoreProcessor
+import io.github.stslex.workeeper.core.ui.navigation.NavResultKey
+import io.github.stslex.workeeper.core.ui.navigation.NavResultsSource
+import io.github.stslex.workeeper.core.ui.navigation.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.test.AfterTest
@@ -63,6 +70,47 @@ class StoreProcessorSceneIosTest {
     @AfterTest
     fun tearDown() {
         Log.isLogging = wasLogging
+    }
+
+    @Test
+    fun platformUsesTheIosPerformanceBackend() {
+        assertSame(NoOpPerformanceBackend, platformPerformanceBackend)
+    }
+
+    @Test
+    fun planResultIsConsumedOnceAcrossCallerRecreation() = runComposeUiTest {
+        val results = object : NavResultsSource {
+            private val channels = mutableMapOf<String, MutableStateFlow<Any?>>()
+
+            override fun result(key: String) = channels.getOrPut(key) { MutableStateFlow(null) }
+
+            override fun setResult(key: String, result: Any) {
+                this.result(key).value = result
+            }
+
+            override fun clearResult(key: String) {
+                result(key).value = null
+            }
+        }
+        val destination = Screen.PlanEditor::class
+        val channel = NavResultKey.of(destination)
+        val caller = mutableStateOf(0)
+        val received = mutableListOf<Boolean>()
+        val reader = NavResults(results)
+        setContent {
+            key(caller.value) { reader.OnResult(destination) { received += it } }
+        }
+        waitForIdle()
+        runOnIdle { caller.value++ }
+        waitForIdle()
+        assertTrue(received.isEmpty())
+        runOnIdle { results.setResult(channel, true) }
+        waitForIdle()
+        assertEquals(listOf(true), received)
+        assertEquals(null, results.result(channel).value)
+        runOnIdle { caller.value++ }
+        waitForIdle()
+        assertEquals(listOf(true), received)
     }
 
     @Test

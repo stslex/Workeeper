@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "assert_play_bundle.py --self-test: verbatim stdout of `bundletool dump resources --bundle <aab>",
+    "assert_play_bundle.rb --self-test: verbatim stdout of `bundletool dump resources --bundle <aab>",
     "--resource <type/name> --values` (bundletool 1.18.3) on the phone and Wear release bundles,",
     "one list entry per line. A resource the table lacks prints nothing and exits 0: a case",
     "lists it under resource_absent, which replays that empty output."

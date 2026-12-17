@@ -11,6 +11,7 @@ import io.github.stslex.workeeper.core.data.exercise.exercise.model.SetsDataType
 import io.github.stslex.workeeper.core.data.exercise.personal_record.PersonalRecordDataModel
 import io.github.stslex.workeeper.core.data.exercise.personal_record.PersonalRecordRepository
 import io.github.stslex.workeeper.core.data.exercise.tags.TagRepository
+import io.github.stslex.workeeper.feature.exercise.domain.model.ActiveSessionDomain
 import io.github.stslex.workeeper.feature.exercise.domain.model.ArchiveResult
 import io.github.stslex.workeeper.feature.exercise.domain.model.ExerciseChangeDomain
 import io.github.stslex.workeeper.feature.exercise.domain.model.ExerciseTypeDomain
@@ -39,7 +40,7 @@ internal class ExerciseInteractorImplTest {
     private val imageStorage = RecordingImageStorage()
     private val personalRecordRepository = RecordingPersonalRecordRepository()
     private val archiveExerciseUseCase = RecordingArchiveExerciseUseCase()
-    private val resolveTrackNowConflictUseCase = UnreachedResolveTrackNowConflictUseCase()
+    private val resolveTrackNowConflictUseCase = RecordingConflict()
     private val startTrackNowSessionUseCase = UnreachedStartTrackNowSessionUseCase()
     private val deleteSessionUseCase = UnreachedDeleteSessionUseCase()
     private val interactor = ExerciseInteractorImpl(
@@ -128,6 +129,20 @@ internal class ExerciseInteractorImplTest {
         )
 
         assertEquals(SaveResult.DuplicateName, result)
+    }
+
+    @Test
+    fun conflictDelegatesToTheUseCaseAndPreservesBothDomainResults() = runTest {
+        assertEquals(TrackNowConflict.ProceedFresh, interactor.resolveTrackNowConflict())
+        val active = TrackNowConflict.NeedsUserChoice(
+            active = ActiveSessionDomain("session", "plan", 123L),
+            trainingName = "Leg day",
+            doneCount = 1,
+            totalCount = 3,
+        )
+        resolveTrackNowConflictUseCase.result = active
+        assertEquals(active, interactor.resolveTrackNowConflict())
+        assertEquals(2, resolveTrackNowConflictUseCase.calls)
     }
 
     @Test
@@ -369,9 +384,14 @@ internal class ExerciseInteractorImplTest {
         }
     }
 
-    private class UnreachedResolveTrackNowConflictUseCase : ResolveTrackNowConflictUseCase {
+    private class RecordingConflict : ResolveTrackNowConflictUseCase {
+        var calls = 0
+        var result: TrackNowConflict = TrackNowConflict.ProceedFresh
 
-        override suspend operator fun invoke(): TrackNowConflict = unreached("resolveTrackNowConflict")
+        override suspend operator fun invoke(): TrackNowConflict {
+            calls++
+            return result
+        }
     }
 
     private class UnreachedStartTrackNowSessionUseCase : StartTrackNowSessionUseCase {

@@ -40,7 +40,7 @@ tasks.register(name = "type", type = Delete::class) {
     delete(rootProject.projectDir.resolve("build"))
 }
 
-// The catalog-pinned bundletool that `.github/scripts/assert_play_bundle.py` dumps AAB manifests
+// The catalog-pinned bundletool that `.github/scripts/assert_play_bundle.rb` dumps AAB manifests
 // with. The script reads the classpath this task writes (ci-cd.md § "Bundle identity gate").
 val bundletool: Configuration = configurations.create("bundletool") {
     isCanBeConsumed = false

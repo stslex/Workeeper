@@ -112,7 +112,7 @@ navigation device suite assertions intact.
 Run independently reversible, compile-valid negatives for the discarded host callback,
 wrong scenario or missing explicit stamp, stale callback capture, and restored recovery
 edge. For each, identify the expected failing test/gate, restore bytes and mode, rerun green.
-Use the [mutation harness](../mockups/mutation_harness.py) for supported Gradle mutations.
+Use the [mutation harness](../mockups/mutation_harness.rb) for supported Gradle mutations.
 Use a disposable source fixture or byte/mode snapshot with guaranteed restoration for a
 Python source-gate control. Compilation failure is not an accepted behavioral negative.
 

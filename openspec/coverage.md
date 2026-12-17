@@ -153,7 +153,10 @@ maps implementation entry points to the catalog. Contracts may span several modu
 | `:lint-rules` | `static-analysis`, `feature-boundaries` |
 
 The [convention build](../build-logic/convention) owns `kmp-targets`, `kmp-ownership`,
-`android-build` and verification tasks. The [native app](../iosApp) owns iOS scene and
+`android-build` and verification tasks. The [standalone Kotlin checks](../lint-rules/project-checks)
+verify APK manifests, Wear transport boundaries, tracked files and iOS telemetry for
+`android-build`, `static-analysis`, `pr-verification` and `telemetry`.
+The [native app](../iosApp) owns iOS scene and
 media integration. [Fastlane](../fastlane/Fastfile) participates in `production-delivery`.
 
 ## Workflow ownership

@@ -151,6 +151,42 @@ internal class ClickHandlerTest {
         }
 
     @Test
+    fun reorderUpdatesPositionsAndPersistsTheSameOrder() = runTest {
+        val initial = loadedState()
+        val detail = (initial.phase as State.Phase.Loaded).detail
+        val exercise = detail.exercises.single()
+        val first = exercise.sets.single().copy(position = 0)
+        val second = first.copy(setUuid = "second", position = 1, repsInput = "12")
+        val exercises = persistentListOf(exercise.copy(sets = persistentListOf(first, second)))
+        val store = TestStore(
+            initial.copy(phase = State.Phase.Loaded(detail.copy(exercises = exercises))),
+            this,
+            StandardTestDispatcher(testScheduler),
+        )
+
+        ClickHandler(interactor, store).invoke(Action.Click.OnSetReorder(PERFORMED_EXERCISE_UUID, 1, 0))
+        advanceUntilIdle()
+
+        val updated = (store.state.value.phase as State.Phase.Loaded).detail.exercises.single()
+        assertEquals(listOf(second.copy(position = 0), first.copy(position = 1)), updated.sets.toList())
+        assertEquals(listOf(PERFORMED_EXERCISE_UUID to listOf("second", SET_UUID)), interactor.reorders)
+    }
+
+    @Test
+    fun dismissingDeletionKeepsTheLoadedSession() = runTest {
+        val initial = loadedState()
+        val store = TestStore(initial, this, StandardTestDispatcher(testScheduler))
+        val handler = ClickHandler(interactor, store)
+        handler.invoke(Action.Click.OnDeleteClick)
+        assertEquals(DialogState.DeleteConfirm, store.state.value.dialogState)
+        handler.invoke(Action.Click.OnDeleteDismiss)
+        advanceUntilIdle()
+        assertEquals(initial, store.state.value)
+        assertTrue(interactor.deletedSessions.isEmpty())
+        assertTrue(store.consumedActions.isEmpty())
+    }
+
+    @Test
     fun `OnRetryLoad consumes Init`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store = TestStore(loadedState(), this, dispatcher)
@@ -391,10 +427,10 @@ internal class ClickHandlerTest {
             .launchIn(testScope)
     }
 
-    /** Records [deleteSession] and [updateSet]; the members ClickHandler never reaches fail fast. */
     private class RecordingPastSessionInteractor : PastSessionInteractor {
 
         val deletedSessions = mutableListOf<String>()
+        val reorders = mutableListOf<Pair<String, List<String>>>()
         val updatedSets = mutableListOf<Pair<String, SetDomain>>()
 
         override fun observeDetailWithPrs(sessionUuid: String): Nothing =
@@ -407,7 +443,9 @@ internal class ClickHandlerTest {
         override suspend fun reorderSets(
             performedExerciseUuid: String,
             orderedSetUuids: List<String>,
-        ): Nothing = error("reorderSets must not be used by ClickHandlerTest")
+        ) {
+            reorders += performedExerciseUuid to orderedSetUuids
+        }
 
         override suspend fun deleteSession(sessionUuid: String) {
             deletedSessions.add(sessionUuid)

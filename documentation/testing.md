@@ -1789,17 +1789,23 @@ From the project root:
 ./gradlew -p build-logic :convention:check --rerun-tasks --no-build-cache --console=plain
 
 # Unit tests (JVM, fast; on KMP modules the alias fans out to testAndroidHostTest).
-# Needs python3 on PATH: the Wear alias also runs :app:wear:verifyEmulatorAcceptanceRunner, the
-# acceptance parser suite with its exact 65-test identity inventory (run_parser_tests.py).
+# Needs Ruby and Minitest on PATH: the Wear alias also runs :app:wear:verifyEmulatorAcceptanceRunner, the
+# acceptance parser suite with its exact 65-test identity inventory (run_parser_tests.rb).
 ./gradlew testDebugUnitTest verifyHostUnitTestFloor -PciVerification=true
 
 # Shared MVI Android-host tests plus exact JUnit identities (typed Gradle task)
 ./gradlew :core:ui:mvi:testAndroidHostTest :core:ui:mvi:verifyMviHostIdentities -PciVerification=true --console=plain
 
-# Offline workflow checks and Xcode product fixtures (Python 3 and Ruby with YAML)
-python3 -m unittest discover -s .github/scripts -p 'test_deploy_retry.py' -v
-python3 -m unittest discover -s .github/scripts -p 'test_ios_workflow.py' -v
-python3 .github/scripts/release_pr_guard.py --self-test
+# Project checks use a separate Kotlin build and the shared version catalog.
+./gradlew -p lint-rules/project-checks check -Pverbose --rerun-tasks --no-build-cache --no-configuration-cache
+# After assembleDebug, inspect the merged APK manifests with the Android SDK's apkanalyzer.
+./gradlew -p lint-rules/project-checks verifyAndroidApks --rerun-tasks --no-build-cache --no-configuration-cache
+
+# Offline workflow checks and Xcode product fixtures (Ruby with Minitest, REXML and YAML)
+ruby -I.github/scripts -e 'Dir[".github/scripts/test_*.rb"].sort.each { |file| require File.expand_path(file) }'
+ruby .github/scripts/test_deploy_retry.rb
+ruby .github/scripts/test_ios_workflow.rb
+ruby .github/scripts/release_pr_guard.rb --self-test
 bash .github/scripts/test_ios_products.sh
 bash .github/scripts/test_ios_simulator.sh
 
@@ -1899,7 +1905,7 @@ replacement checkpoints (`Warm`, `Prepared`, `Renamed`, `Committed`, `Delivered`
   ./gradlew :exportKmpVerificationModel :verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 \
     -PciVerification=true --build-cache --continue --console=plain
   source .github/scripts/with_ios_simulator.sh
-  python3 .github/scripts/prove_ios_install_epoch_sync.py --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
+  ruby .github/scripts/prove_ios_install_epoch_sync.rb --simulator "$WORKEEPER_DATABASE_TEST_SIMULATOR"
 )
 ```
 

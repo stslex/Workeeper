@@ -178,7 +178,7 @@ Inputs: `mode`, unchanged, and `dry_run` (boolean, default `false`). "Determine 
 5. **Proof (R3):**
    - Write `gh api repos/$GITHUB_REPOSITORY/commits/<commit>` to `bump-commit.json`.
    - Run
-     `python3 .ci/.github/scripts/release_bump_guard.py --commit bump-commit.json --parent <source head> --path gradle/libs.versions.toml`.
+     `ruby .ci/.github/scripts/release_bump_guard.rb --commit bump-commit.json --parent <source head> --path gradle/libs.versions.toml`.
    - On exit 3, or when `gh api` fails with HTTP 404, read again: up to 5 times, 5 s apart. After
      the last read only exit 0 continues; anything else stops the cut.
    - Then run `git fetch origin "$BRANCH"`. `FETCH_HEAD` must be the commit, and
@@ -212,13 +212,13 @@ The job summary prints:
 - the result of the two sha checks of step 3;
 - in a dry run, that the branch was deleted.
 
-### 4.2 `release_bump_guard.py`
+### 4.2 `release_bump_guard.rb`
 
-`.github/scripts/release_bump_guard.py` uses the standard library only, in the style of
-`wear_track_decision.py`:
+`.github/scripts/release_bump_guard.rb` uses the standard library only, in the style of
+`wear_track_decision.rb`:
 
-    python3 .github/scripts/release_bump_guard.py --commit <json> --parent <sha> --path <path>
-    python3 .github/scripts/release_bump_guard.py --self-test
+    ruby .github/scripts/release_bump_guard.rb --commit <json> --parent <sha> --path <path>
+    ruby .github/scripts/release_bump_guard.rb --self-test
 
 `<json>` is the REST commit (`GET /repos/{owner}/{repo}/commits/{sha}`).
 
@@ -246,12 +246,12 @@ The self-test runs 9 fixtures:
 
 It exits 0 only when each fixture gives its expected decision.
 
-### 4.3 `release_pr_guard.py` and the deploy checks
+### 4.3 `release_pr_guard.rb` and the deploy checks
 
-`.github/scripts/release_pr_guard.py` uses the standard library only:
+`.github/scripts/release_pr_guard.rb` uses the standard library only:
 
-    python3 .github/scripts/release_pr_guard.py --pr <json> --head <sha>
-    python3 .github/scripts/release_pr_guard.py --self-test
+    ruby .github/scripts/release_pr_guard.rb --pr <json> --head <sha>
+    ruby .github/scripts/release_pr_guard.rb --self-test
 
 `<json>` is `gh pr view <n> --json number,mergeable,mergeStateStatus,headRefOid`.
 
@@ -382,7 +382,7 @@ In PR-RS, `ci-cd.md`:
   Opening PRs and pushing the tag do not, because `all` is a branch ruleset. The workflow token
   makes the bump commit's blob, tree and commit, and writes no ref;
 - "Release pipeline": a paragraph for each new helper and its self-test, next to the ones for
-  `wear_track_decision.py` and `listing_drift.py`.
+  `wear_track_decision.rb` and `listing_drift.rb`.
 
 After the owner's ruleset change is read back, one documentation commit on `dev` changes:
 
@@ -413,7 +413,7 @@ The same commit adds this specification's ledger rows.
 
 ### 5.1 Checks
 
-- `release_bump_guard.py --self-test` (9 fixtures) and `release_pr_guard.py --self-test`
+- `release_bump_guard.rb --self-test` (9 fixtures) and `release_pr_guard.rb --self-test`
   (25 fixtures), locally and in the unified workflow's helper step.
 - `actionlint` (1.7.12 or newer) on `cut_release.yml`, `android_deploy_prod.yml` and
   `android_build_unified.yml`: no findings beyond those it reports on `origin/dev`'s copies of the

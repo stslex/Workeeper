@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-signed-commits.py\""
+            "command": "ruby \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-signed-commits.rb\""
           }
         ]
       }

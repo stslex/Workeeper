@@ -224,7 +224,6 @@ internal class ClickHandlerTest {
         val targets = persistentSetOf("uuid-1", "uuid-2")
         stateFlow.value = stateFlow.value.copy(
             selectionMode = State.SelectionMode.On(selectedUuids = targets),
-            pendingBulkDelete = State.PendingBulkDelete(count = 2),
         )
         interactor.bulkArchiveResult = BulkArchiveResult(
             archivedCount = 1,
@@ -236,12 +235,17 @@ internal class ClickHandlerTest {
             ),
         )
 
+        handler.invoke(Action.Click.OnBulkDelete)
+        assertEquals(2, stateFlow.value.pendingBulkDelete?.count)
+        assertTrue(store.launches.isEmpty())
+        assertTrue(interactor.bulkArchiveCalls.isEmpty())
         handler.invoke(Action.Click.OnBulkDeleteConfirm)
         store.launches.last().run {
             runAction(this@runTest)
             runOnSuccess(this@runTest)
         }
 
+        assertEquals(targets, interactor.bulkArchiveCalls.single())
         val dialog = stateFlow.value.blockedArchiveDialog
         assertNotNull(dialog)
         assertEquals(1, dialog?.items?.size)
@@ -348,8 +352,11 @@ internal class ClickHandlerTest {
             selectionMode = State.SelectionMode.On(selectedUuids = persistentSetOf("uuid-1")),
         )
         handler.invoke(Action.Click.OnSelectionExit)
+        assertEquals(State.SelectionMode.Off, stateFlow.value.selectionMode)
         assertEquals(1, store.events.size)
         assertEquals(HapticFeedbackType.ContextClick, (store.events.single() as Event.Haptic).type)
+        handler.invoke(Action.Click.OnExerciseClick("uuid-2"))
+        assertEquals(Action.Navigation.OpenDetail("uuid-2"), store.consumed.single())
     }
     /**
      * The empty state's CTA opens create and fires nothing. Covers the handler only — that the

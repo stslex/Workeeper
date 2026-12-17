@@ -122,10 +122,15 @@ internal class ClickHandlerTest {
 
     @Test
     fun `OnBulkDeleteDismiss clears pending delete`() {
-        stateFlow.value =
-            stateFlow.value.copy(pendingBulkDelete = State.PendingBulkDelete(count = 2))
+        val selected = State.SelectionMode.On(selectedUuids = persistentSetOf("uuid-1", "uuid-2"))
+        stateFlow.value = stateFlow.value.copy(selectionMode = selected)
+        handler.invoke(Action.Click.OnFabClick)
+        assertEquals(2, stateFlow.value.pendingBulkDelete?.count)
         handler.invoke(Action.Click.OnBulkDeleteDismiss)
-        assertEquals(null, stateFlow.value.pendingBulkDelete)
+        assertNull(stateFlow.value.pendingBulkDelete)
+        assertEquals(selected, stateFlow.value.selectionMode)
+        assertTrue(store.launches.isEmpty())
+        assertTrue(interactor.archiveCalls.isEmpty())
     }
 
     /** At least one event was sent; the last one is the one a capturing slot would hold. */
@@ -148,10 +153,12 @@ internal class ClickHandlerTest {
 
     @Test
     fun `toggling an item inside selection fires ContextClick not LongPress`() {
-        stateFlow.value = stateFlow.value.copy(
-            selectionMode = State.SelectionMode.On(selectedUuids = persistentSetOf("uuid-1")),
+        handler.invoke(Action.Click.OnTrainingLongPress("uuid-1"))
+        handler.invoke(Action.Click.OnTrainingClick("uuid-2"))
+        assertEquals(
+            State.SelectionMode.On(selectedUuids = persistentSetOf("uuid-1", "uuid-2")),
+            stateFlow.value.selectionMode,
         )
-        handler.invoke(Action.Click.OnSelectionToggle("uuid-2"))
         assertHaptic(lastSentEvent(), HapticFeedbackType.ContextClick)
     }
 

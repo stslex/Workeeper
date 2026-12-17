@@ -14,6 +14,7 @@
   },
   "core:ui:mvi": {
     "io.github.stslex.workeeper.core.ui.mvi.StoreGenerationJoinTest": [
+      "ownerClearAfterExplicitDisposalRunsCleanupOnce",
       "aStoreJobStartedViaLaunchDefaultIsJoinedByTheGenerationLifetime",
       "ordinaryDisposalCancelsStoreJobsWithoutEndingTheGeneration",
       "onClearedDisposesTheStoreExactlyOnce",
@@ -34,6 +35,8 @@
       "everyEventSubmittedUnderBufferPressureIsObservedExactlyOnce"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.StoreProcessorSceneIosTest": [
+      "platformUsesTheIosPerformanceBackend",
+      "planResultIsConsumedOnceAcrossCallerRecreation",
       "productionProcessorRetainsOneStoreAndDrivesTheRenderSeam"
     ],
     "io.github.stslex.workeeper.core.ui.mvi.LaunchFailureRecordingTest": [
@@ -376,6 +379,8 @@
       "deleteSession forwards to SessionRepository deleteSession"
     ],
     "io.github.stslex.workeeper.feature.past_session.mvi.handler.ClickHandlerTest": [
+      "reorderUpdatesPositionsAndPersistsTheSameOrder",
+      "dismissingDeletionKeepsTheLoadedSession",
       "OnDeleteClick opens the confirmation and closes the sheet it came from",
       "OnSessionMenuClick opens the overflow sheet with a haptic",
       "OnSheetDismiss hides the sheet",
@@ -695,6 +700,7 @@
   },
   "feature:exercise": {
     "io.github.stslex.workeeper.feature.exercise.ui.mvi.handler.ClickHandlerTest": [
+      "failedImageWriteKeepsTheDraftAndSkipsTheRowSave",
       "OnTypeToggle to WEIGHTLESS with weighted rows raises the confirm instead of switching",
       "OnTypeToggle to WEIGHTLESS with no weights switches immediately and asks nothing",
       "OnTypeChangeConfirm commits the switch and clears the weights it warned about",
@@ -818,6 +824,7 @@
       "the queued undo label resolves from the real russian catalog"
     ],
     "io.github.stslex.workeeper.feature.exercise.domain.ExerciseInteractorImplTest": [
+      "conflictDelegatesToTheUseCaseAndPreservesBothDomainResults",
       "countSessions forwards to countSessionsUsing",
       "saveExercise forwards the snapshot uuid to repository on Success",
       "saveExercise propagates the lastAdhocSets payload",
@@ -895,6 +902,7 @@
       "a watch set write and its domain model print their type only"
     ],
     "io.github.stslex.workeeper.feature.live_workout.mvi.handler.ClickHandlerTest": [
+      "backDismissesOnlyTheExercisePicker",
       "OnExerciseHeaderClick toggles expansion for DONE exercises",
       "OnExerciseHeaderClick toggles SKIPPED cards like any other",
       "OnExerciseHeaderClick expands exactly the tapped card and touches nothing else",
@@ -1253,6 +1261,8 @@
       "loggingWithoutASinkLeavesPayloadsUnread"
     ],
     "io.github.stslex.workeeper.AppRootIosTest": [
+      "leavingAPlanWithoutSavingPopsWithoutAResult",
+      "tappingTheTopTabTwiceKeepsOneEntry",
       "rootBackFallsThroughToThePlatformAndLeavesHomeMounted",
       "transitioningAndDeniedSkipGraphResolution",
       "admittedRootResolvesOnceAndReleasesItsToken",
@@ -1308,6 +1318,17 @@
       "freshAndReleasedStateRetainTheirMigrationBehavior"
     ],
     "io.github.stslex.workeeper.app.ios.IosAppGraphTest": [
+      "startingAnIdleTemplateOpensItsOwnSession",
+      "replacingAnImageSurvivesReopeningTheExercise",
+      "settingsPersistTheChoiceAndForwardBothExternalLinks",
+      "missingWorkoutReportsFailureAndReturnsHome",
+      "archiveActionsOnlyChangeTheSelectedTraining",
+      "linkedExerciseExplainsArchiveBlockAndStaysActive",
+      "undoAfterConfirmKeepsTheExercisePastTheWindow",
+      "finishedSessionHidesExerciseDeletion",
+      "logNowNamesAndSeedsTheNewWorkout",
+      "logNowUsesTheLocalizedDefaultForBlankNames",
+      "sameExerciseStillPromptsAndResumeKeepsRecordedWork",
       "qualifiedDispatchersReachProductionConsumers",
       "allThirteenFactoriesConstructRealStores",
       "navigatorIsSharedAndRestartReachesHost",

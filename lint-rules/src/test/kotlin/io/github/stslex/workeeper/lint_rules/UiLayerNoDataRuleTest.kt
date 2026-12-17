@@ -21,6 +21,21 @@ internal class UiLayerNoDataRuleTest {
     }
 
     @Test
+    fun rejectsDataModelsInNestedUiMappers() {
+        val findings = rule.lintForPath(
+            "src/commonMain/kotlin/io/github/stslex/workeeper/feature/example/ui/mapper/ExampleMapper.kt",
+            """
+            package io.github.stslex.workeeper.feature.example.ui.mapper
+
+            import io.github.stslex.workeeper.core.data.example.model.ExampleDataModel
+
+            fun map(item: ExampleDataModel) = item.toString()
+            """.trimIndent(),
+        )
+        assertTrue(findings.single().message.contains("ExampleDataModel"))
+    }
+
+    @Test
     fun `flags core data model import in commonMain feature ui`() {
         assertProductionSourceSetFlagged("commonMain")
     }

@@ -80,7 +80,7 @@ bash .github/scripts/run_kmp_native.sh simulator
 bash .github/scripts/run_kmp_native.sh device
 ```
 
-Extend the [installed-app runner](../../.github/scripts/run_ios_app.py) and [result reader](../../.github/scripts/ios_app_results.py) for the new crash runs. Its hosted invocation is `python3 .github/scripts/run_ios_app.py` in the provisioned `KMP iOS installed app` job. Run the shared Workeeper scheme with `WORKKEEPER_VERIFY_GRADLE=YES build-for-testing` followed by `test-without-building`. Archive fresh `.xcresult` bundles, journal phase receipts, test identities and process/data assertions. Extend the existing `KMP iOS kit smoke` aggregate to verify archived results against the same SHA/tree as its Native siblings. Test the validator with a missing barrier, reused PID/receipt and wrong source. Keep Gradle responsible for source/dependency ownership. [Verification ownership](kmp-verification-ownership.md)
+Extend the [installed-app runner](../../.github/scripts/run_ios_app.rb) and [result reader](../../.github/scripts/ios_app_results.rb) for the new crash runs. Its hosted invocation is `ruby .github/scripts/run_ios_app.rb` in the provisioned `KMP iOS installed app` job. Run the shared Workeeper scheme with `WORKKEEPER_VERIFY_GRADLE=YES build-for-testing` followed by `test-without-building`. Archive fresh `.xcresult` bundles, journal phase receipts, test identities and process/data assertions. Extend the existing `KMP iOS kit smoke` aggregate to verify archived results against the same SHA/tree as its Native siblings. Test the validator with a missing barrier, reused PID/receipt and wrong source. Keep Gradle responsible for source/dependency ownership. [Verification ownership](kmp-verification-ownership.md)
 
 ```bash
 set -euo pipefail

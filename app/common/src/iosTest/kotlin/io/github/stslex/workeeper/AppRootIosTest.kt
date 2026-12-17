@@ -261,6 +261,35 @@ class AppRootIosTest {
     }
 
     @Test
+    fun tappingTheTopTabTwiceKeepsOneEntry() = runComposeUiTest {
+        val bus = newTestBus()
+        val stack = NavBackStack<NavKey>(Screen.BottomBar.Home)
+        val holder = NavigatorHolder(stack)
+        setContent { NavigationEventBusSetup(holder, bus, bus, {}) }
+        waitForIdle()
+        repeat(2) {
+            runOnIdle { bus.navTo(Screen.BottomBar.AllTrainings) }
+            waitForIdle()
+            assertEquals<NavKey>(Screen.BottomBar.AllTrainings, stack.single())
+        }
+    }
+
+    @Test
+    fun leavingAPlanWithoutSavingPopsWithoutAResult() = runComposeUiTest {
+        val bus = newTestBus()
+        val editor = Screen.PlanEditor.Existing("performed", "exercise", null)
+        val stack = NavBackStack<NavKey>(Screen.BottomBar.Home, editor)
+        val holder = NavigatorHolder(stack)
+        val channel = bus.result(NavResultKey.of(Screen.PlanEditor::class))
+        setContent { NavigationEventBusSetup(holder, bus, bus, {}) }
+        waitForIdle()
+        runOnIdle { bus.popBack() }
+        waitForIdle()
+        assertEquals<NavKey>(Screen.BottomBar.Home, stack.single())
+        assertEquals(null, channel.value)
+    }
+
+    @Test
     fun resultIsPublishedBeforeTheDestinationPops() = runComposeUiTest {
         val bus = newTestBus()
         val stack = NavBackStack<NavKey>(Screen.BottomBar.Home, Screen.ExerciseImage("result"))

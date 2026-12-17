@@ -7,8 +7,16 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.google.firebase.perf.application.FrameMetricsRecorder
+import com.google.firebase.perf.metrics.FrameMetricsCalculator
+import com.google.firebase.perf.metrics.Trace
+import com.google.firebase.perf.util.Constants
+import com.google.firebase.perf.util.Optional
 import io.github.stslex.workeeper.core.core.logger.Log
 import io.github.stslex.workeeper.core.ui.navigation.Screen
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verifyOrder
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -62,6 +70,35 @@ internal class AndroidPerformanceProviderTest {
     }
 
     @Test
+    fun stoppingRenderingPublishesAvailableCountersBeforeStoppingTheTrace() {
+        val screen = "Workout"
+        val trace = mockk<Trace>(relaxed = true)
+        val recorder = mockk<FrameMetricsRecorder>()
+        every { recorder.stop() } returns Optional.of(FrameMetricsCalculator.PerfFrameMetrics(20, 4, 1))
+        val backend = FirebaseScreenRenderRecorder
+        fun register(fieldName: String, value: Any) {
+            val field = backend.javaClass.getDeclaredField(fieldName).apply { isAccessible = true }
+            val entries = field.get(backend)
+            val put = entries.javaClass.getMethod("put", Any::class.java, Any::class.java)
+            put.invoke(entries, screen, value)
+        }
+        register("traces", trace)
+        register("recorders", recorder)
+        try {
+            FirebaseScreenRenderAdapter(activity = null).stop(screen)
+            verifyOrder {
+                recorder.stop()
+                trace.putMetric(Constants.CounterNames.FRAMES_TOTAL.toString(), 20L)
+                trace.putMetric(Constants.CounterNames.FRAMES_SLOW.toString(), 4L)
+                trace.putMetric(Constants.CounterNames.FRAMES_FROZEN.toString(), 1L)
+                trace.stop()
+            }
+        } finally {
+            backend.clearAllTraces()
+        }
+    }
+
+    @Test
     fun theScreenAdapterDelegatesStartAndStopAndCarriesTheActivity() {
         val sink = RecordingScreenTraceSink()
         val activity = Activity()
@@ -112,6 +149,36 @@ internal class AndroidPerformanceProviderTest {
             retainedActivity,
             "the actual composable provider must retain the Activity visible to its composition",
         )
+    }
+
+    @Test
+    fun unrelatedPlacementDoesNotFinishThePendingDestination() {
+        val traces = RecordingTraceFactory()
+        withFakeTraces(traces) {
+            PerformanceMetricsRecorder.process(RecordAction.Navigation.NavTo(Screen.Settings::class))
+            PerformanceMetricsRecorder.process(RecordAction.OnScreenPlaced(Screen.BottomBar.Home::class))
+            assertTrue(traces.stopped.isEmpty())
+            PerformanceMetricsRecorder.process(RecordAction.OnScreenPlaced(Screen.Settings::class))
+            assertEquals(listOf("TTID_Settings"), traces.stopped)
+        }
+    }
+
+    @Test
+    fun recreationStartsAnotherActivityTraceWithoutRepeatingAppStartup() {
+        val traces = RecordingTraceFactory()
+        withFakeTraces(traces) {
+            PerformanceMetricsRecorder.process(RecordAction.AppCreated)
+            for (cold in listOf(true, false)) {
+                PerformanceMetricsRecorder.process(RecordAction.ActivityCreated(coldStart = cold))
+                PerformanceMetricsRecorder.process(RecordAction.OnScreenPlaced(Screen.BottomBar.Home::class))
+                assertEquals(cold.toString(), traces.attributesOf("ActivityCreate_MainActivity")["coldStart"])
+                if (cold) PerformanceMetricsRecorder.process(RecordAction.ClearTraces)
+            }
+            assertEquals(1, traces.created.count { it == "AppCreate_App" })
+            assertEquals(1, traces.stopped.count { it == "AppCreate_App" })
+            assertEquals(2, traces.created.count { it == "ActivityCreate_MainActivity" })
+            assertEquals(2, traces.stopped.count { it == "ActivityCreate_MainActivity" })
+        }
     }
 
     @Test

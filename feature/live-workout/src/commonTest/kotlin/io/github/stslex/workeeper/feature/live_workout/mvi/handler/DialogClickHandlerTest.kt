@@ -88,7 +88,7 @@ internal class DialogClickHandlerTest {
     @Test
     fun `OnResetSetsDismiss hides the dialog`() {
         val stateFlow = MutableStateFlow(
-            baseState().copy(
+            baseState(loggedExercise()).copy(
                 dialogState = DialogState.ConfirmDialog.ResetSets(
                     title = "title",
                     body = "body",
@@ -98,7 +98,10 @@ internal class DialogClickHandlerTest {
                 ),
             ),
         )
+        val recorded = stateFlow.value.exercises.single().performedSets
+        assertTrue(recorded.isNotEmpty())
         handler(stateFlow).invoke(Action.DialogClick.OnResetSetsDismiss)
+        assertEquals(recorded, stateFlow.value.exercises.single().performedSets)
 
         assertEquals(DialogState.Hidden, stateFlow.value.dialogState)
     }
@@ -631,6 +634,7 @@ internal class DialogClickHandlerTest {
         handler.invoke(Action.DialogClick.OnFinishConfirm)
         store.runLatestLaunch(this)
 
+        assertTrue(store.events.none { it is Event.ShowSessionSavedSnackbar })
         assertEquals(false, store.state.value.isFinishInFlight)
         assertTrue(
             store.events.any { it is Event.ShowError && it.message == "Finish failed" },

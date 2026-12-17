@@ -54,6 +54,24 @@ internal class ClickHandlerTest {
     private val setMutator = LiveSetMutator(statusMapper)
 
     @Test
+    fun backDismissesOnlyTheExercisePicker() {
+        val initial = baseState(loggedExercise())
+        val store = FakeLiveWorkoutHandlerStore(
+            initial.copy(
+                bottomSheetState = BottomSheetState.ExercisePicker("", persistentListOf(), null, null),
+            ),
+        )
+        val picker = ExercisePickerHandler(interactor, stringResolver, statusMapper, store)
+        val handler = ClickHandler(interactor, stringResolver, picker, setMutator, store)
+
+        handler.invoke(Action.Click.OnBackClick)
+
+        assertEquals(initial, store.state.value)
+        assertTrue(store.actions.isEmpty())
+        assertEquals(0, store.launches)
+    }
+
+    @Test
     fun `OnExerciseHeaderClick toggles expansion for DONE exercises`() {
         val stateFlow =
             MutableStateFlow(baseState(doneExercise(status = ExerciseStatusUiModel.DONE)))
@@ -71,12 +89,14 @@ internal class ClickHandlerTest {
             persistentSetOf("pe-1"),
             stateFlow.value.expandedExerciseUuids,
         )
+        assertEquals(ExerciseStatusUiModel.DONE, stateFlow.value.exercises.single().status)
 
         handler.invoke(Action.Click.OnExerciseHeaderClick("pe-1"))
         assertEquals(
             persistentSetOf<String>(),
             stateFlow.value.expandedExerciseUuids,
         )
+        assertEquals(ExerciseStatusUiModel.DONE, stateFlow.value.exercises.single().status)
     }
 
     @Test
@@ -606,6 +626,18 @@ internal class ClickHandlerTest {
         )
         assertEquals(1, store.updates)
         assertEquals(0, store.launches)
+
+        val template = FakeLiveWorkoutHandlerStore(
+            baseState(doneExercise(status = ExerciseStatusUiModel.CURRENT)).copy(
+                isAdhoc = false,
+                liveCopy = NAMED_COPY,
+            ),
+        )
+        clickHandler(template).invoke(Action.Click.OnFinishClick)
+        val prompt = template.state.value.dialogState as DialogState.EmptyFinish
+        assertEquals(false, prompt.canDiscard)
+        assertEquals("emptyFinishContinue", prompt.dismissLabel)
+        assertEquals(0, template.launches)
     }
 
     @Test
@@ -742,6 +774,7 @@ internal class ClickHandlerTest {
         private val stateFlow = MutableStateFlow(initialState)
         private var latestLaunch: (suspend (CoroutineScope) -> Unit)? = null
 
+        val actions = mutableListOf<Action>()
         val events: MutableList<Event> = mutableListOf()
 
         var updates: Int = 0
@@ -758,9 +791,9 @@ internal class ClickHandlerTest {
             events += event
         }
 
-        override fun consume(action: Action) = Unit
+        override fun consume(action: Action) { actions += action }
 
-        override suspend fun consumeOnMain(action: Action) = Unit
+        override suspend fun consumeOnMain(action: Action) { actions += action }
 
         override fun updateState(update: (State) -> State) {
             updates += 1

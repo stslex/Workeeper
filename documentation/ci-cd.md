@@ -15,7 +15,7 @@ All workflow files live under `.github/workflows/`.
 | `android_build_unified.yml` | push to `master` or `dev`, every `pull_request`, `workflow_dispatch`, `workflow_call` (no path filters) | Runs three parallel Linux producers feeding the fail-closed `Build and Unit Tests` gate, `Release bundle identity`, and the single `macos-26` `KMP iOS kit smoke` job. Gates PRs. |
 | `ui_tests.yml` | weekly `schedule` (Mondays 05:00 UTC, against `dev`), `workflow_dispatch`, `workflow_call` | Android emulator smoke and regression tests, production smoke gate and manual `test_suite=ios` bridge. |
 | `ios_ui_tests.yml` | `workflow_dispatch`, `workflow_call` | Release and manual iOS UI tests (`WorkeeperTests` / `WorkeeperUITests`, `recovery` and 5 Phase 9 replacement/crash scenarios), 21 `IOS` device links and `DYLD` sync proof. |
-| `mockup_gate.yml` | every `pull_request` **except** into `master`, `workflow_dispatch`, `workflow_call` | Runs `documentation/mockups/shell_gate.py` against the v3 shell mockup, plus its permanent known negative. Seconds; no emulator, no JDK, no secrets. |
+| `mockup_gate.yml` | every `pull_request` **except** into `master`, `workflow_dispatch`, `workflow_call` | Runs `documentation/mockups/shell_gate.rb` against the v3 shell mockup, plus its permanent known negative. Seconds; no emulator, no JDK, no secrets. |
 | `pr_guard.yml` | `pull_request` into `master` only | Fails any PR into `master` whose head branch is not `release/release-v.X.Y.Z`. |
 | `cut_release.yml` | `workflow_dispatch` only (`mode`: release / hotfix; `dry_run`) | Bumps the version (minor from `dev`, patch from `master`), makes the bump commit through the REST Git database API so that GitHub signs it, creates the `release/release-v.X.Y.Z` branch at it, proves the commit ([release cut and merge guards](#release-cut-and-merge-guards)) and opens the release PR. `dry_run` runs the same path on `ci/bump-dry-run-<run id>`, deletes that branch and opens no PR. Dispatched from `dev` for now ([release-flow.md](release-flow.md) §6.1). |
 | `sync_master_to_dev.yml` | push to `master` | Opens an automated PR propagating `master` (version bumps, hotfixes) back onto `dev`. |
@@ -66,7 +66,7 @@ design.
    `gradle.properties` and `.github/properties/gradle-convention-ci.properties` to
    `build-logic/gradle.properties`.
 7. **Restore the Kotlin/Native toolchain** (`~/.konan`) with `actions/cache/restore@v4`.
-   `kmp_native_cache_key.py` computes `konan-<RUNNER_OS>-kotlin-<kotlin>-<targets>` on Linux and
+   `kmp_native_cache_key.rb` computes `konan-<RUNNER_OS>-kotlin-<kotlin>-<targets>` on Linux and
    adds `-xcode-<xcode_build>` on macOS. On `push` to `master`/`dev` only,
    `android-assembly-goldens` (Linux) and `kmp-ios-kit-smoke` (macOS) save `~/.konan` on cache
    miss after cleaning transient `*.lock`/`*.tmp` files and verifying zero `.kexe` files exist
@@ -88,14 +88,15 @@ all test execution tasks (`Test`, `KotlinNativeTest`, `KotlinNativeSimulatorTest
   and publishes **Unit Test Results** / **Detailed Unit Test Report**. `verifyHostUnitTestFloor`
   enforces `gradle/verification/host-unit-test-floor.json` (`>= 386` fresh suites / `>= 3,043`
   fresh testcases on store-only PR runs; both Wear flavors run on `dev`/`master` pushes) and
-  `:core:ui:mvi:verifyMviHostIdentities` asserts all 20 MVI host identities.
-- **`android-assembly-goldens`**: runs `assembleDebug`, stops build daemons, runs
+  `:core:ui:mvi:verifyMviHostIdentities` asserts all 22 MVI host identities.
+- **`android-assembly-goldens`**: runs `assembleDebug`, checks all three APK manifests with
+  `./gradlew -p lint-rules/project-checks verifyAndroidApks`, stops build daemons, runs
   `assembleDebugAndroidTest --max-workers=2`, and runs `verifyPaparazziDebug`.
 - **`android-static-analysis`**: runs `./gradlew -p build-logic :convention:check --no-build-cache --no-configuration-cache`,
   `:verifyKmpMigrationContracts verifyKmpNativeTargets :verifyKmpNativeRoster --no-configuration-cache`,
   `lintDebug --max-workers=2 --no-configuration-cache`, standalone `detekt --no-configuration-cache`,
-  `:lint-rules:test`, `.github/scripts/assert_wear_transport_gate.py`,
-  `documentation/personal_data_gate.py -v`, `python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v`
+  `:lint-rules:test`, the standalone Kotlin checks for Wear transport, personal data and iOS telemetry
+  (`./gradlew -p lint-rules/project-checks check -Pverbose`), `ruby -I.github/scripts -e 'Dir[".github/scripts/test_*.rb"].sort.each { |file| require File.expand_path(file) }'`
   and the offline Xcode product and simulator lifecycle checks in `test_ios_products.sh`
   and `test_ios_simulator.sh`.
 - **`build` (`Build and Unit Tests`)**: `if: always()`, inspects `needs.android-unit-tests.result`,
@@ -109,8 +110,8 @@ acceptance receiver is reachable, with an empty cache the Tile declares no fresh
 the release factory's runtime forwards the phone's change signal
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §10.1). The release boundary test, M-S20's
 named test, runs only here.
-The `Assert Wear transport privacy gate` step of `android-static-analysis` runs
-`.github/scripts/assert_wear_transport_gate.py` (self-test first): no tracked Kotlin source names
+The `Verify Wear transport, tracked files and iOS telemetry` step of `android-static-analysis` runs
+the `wearTransportSelfTest` controls before `wearTransportGate`. No tracked Kotlin source may name
 the Data Layer outside the four allowlisted files
 ([wear-live-sync.md](feature-specs/wear-live-sync.md) §8), matched as whole repository paths,
 and nothing suppresses the gate. The
@@ -121,8 +122,8 @@ the property out.
 
 `testDebugUnitTest` is not pure Gradle on this repository: the Wear module's alias depends on
 `:app:wear:verifyEmulatorAcceptanceRunner`, an `Exec` task that runs
-`python3 documentation/wear-emulator-acceptance/run_parser_tests.py`. The step therefore needs
-`python3` on PATH (ubuntu-24.04 ships it; the same holds for every local root gate), and the
+`ruby documentation/wear-emulator-acceptance/run_parser_tests.rb`. The step therefore needs
+Ruby with Minitest and REXML on PATH, and the
 runner verifies an exact identity inventory (`EXPECTED_TESTS`, 65 ids): a missing, renamed or
 extra parser test fails the task before any test runs, and every listed id must leave a passing
 testcase in `app/wear/build/test-results/verifyEmulatorAcceptanceRunner/`.
@@ -195,7 +196,7 @@ per-task `test*/` output directories; the first is flat-file belt-and-braces).
 
 ## Bundle identity gate
 
-`.github/scripts/assert_play_bundle.py` proves that an AAB is the bundle its role claims before
+`.github/scripts/assert_play_bundle.rb` proves that an AAB is the bundle its role claims before
 anything talks to Play ([wear-release-pipeline.md](feature-specs/wear-release-pipeline.md) §6; G8
 from [wear-paired-transport.md](feature-specs/wear-paired-transport.md) §9.2; G9–G11 below; G12
 from [wear-live-sync.md](feature-specs/wear-live-sync.md) §8). One
@@ -279,18 +280,18 @@ Crashlytics.
 ```bash
 ./gradlew :bundletoolClasspath :app:store:bundleRelease :app:wear:bundleStoreRelease \
   -x :app:store:uploadCrashlyticsMappingFileRelease
-python3 .github/scripts/assert_play_bundle.py --self-test
-python3 .github/scripts/assert_play_bundle.py --role phone \
+ruby .github/scripts/assert_play_bundle.rb --self-test
+ruby .github/scripts/assert_play_bundle.rb --role phone \
   --aab app/store/build/outputs/bundle/release/store-release.aab
-python3 .github/scripts/assert_play_bundle.py --role wear \
+ruby .github/scripts/assert_play_bundle.rb --role wear \
   --aab app/wear/build/outputs/bundle/storeRelease/wear-store-release.aab
-python3 .github/scripts/assert_play_bundle.py --role phone \
+ruby .github/scripts/assert_play_bundle.rb --role phone \
   --aab app/wear/build/outputs/bundle/storeRelease/wear-store-release.aab   # must exit 1
 ```
 
 ## Mockup appearance gate
 
-`mockup_gate.yml` runs `documentation/mockups/shell_gate.py`, which gates
+`mockup_gate.yml` runs `documentation/mockups/shell_gate.rb`, which gates
 `documentation/mockups/pass2d.html` — the appearance contract the eight screens of the v3 arc are
 built from. Nine checks: `:root` unchanged against a baseline unless declared, no undefined
 `var()`, no new hex literal, tags balanced, the section switcher complete, exactly one default
@@ -343,8 +344,8 @@ To reproduce a CI result locally:
 ```bash
 # PR_BASE is the branch the PR targets — the branch below you if the PR is stacked, not `dev`.
 PR_BASE=dev
-python3 documentation/mockups/shell_gate.py --base "$(git merge-base "origin/$PR_BASE" HEAD)" -v
-python3 documentation/mockups/shell_gate.py --target f52462c7   # must exit 1
+ruby documentation/mockups/shell_gate.rb --base "$(git merge-base "origin/$PR_BASE" HEAD)" -v
+ruby documentation/mockups/shell_gate.rb --target f52462c7   # must exit 1
 ```
 
 Whether `Mockup Appearance Gate` is required to merge is a branch-protection setting, not a
@@ -404,9 +405,9 @@ and read-only Gradle/`~/.konan` caches.
 1. Verifies 21 distinct, fresh `IOS` device test binaries inside the checkout via
    `./gradlew :exportKmpVerificationModel verifyKmpIosDeviceLinks :app:ios:linkDebugTestIosSimulatorArm64 -PciVerification=true --build-cache --continue --console=plain`
    (`/usr/bin/vtool -show-build`).
-2. Boots an owned `iPhone 17 Pro` simulator and runs `.github/scripts/prove_ios_install_epoch_sync.py`
+2. Boots an owned `iPhone 17 Pro` simulator and runs `.github/scripts/prove_ios_install_epoch_sync.rb`
    (checking `openat`/`write`/`fsync`/`linkat`/`unlinkat` via `ios_install_epoch_sync_observer.c`).
-3. Runs the slimmed `.github/scripts/run_ios_app.py`: builds `Workeeper` once (`build-for-testing`),
+3. Runs the slimmed `.github/scripts/run_ios_app.rb`: builds `Workeeper` once (`build-for-testing`),
    stops JVM daemons before simulator launch, adds the static picker fixture
    `iosApp/WorkeeperUITests/Fixtures/workeeper-picker.png`, verifies all 9 positive
    `WorkeeperTests`/`WorkeeperUITests` identities + `recovery` sentinel, builds the Debug
@@ -549,7 +550,7 @@ default branch's copy of the file, so that path exists once the file is on `mast
    `configuredTrackProbe`: `found` (the track is returned, with its releases' codes), `empty` (404
    `trackEmpty`: it exists without releases, and supply uploads into it) or `absent` (404 `Track
    not found`). Any other error raises.
-3. `.github/scripts/wear_track_decision.py` first requires a non-public Wear track id: it must start
+3. `.github/scripts/wear_track_decision.rb` first requires a non-public Wear track id: it must start
    with `wear:` and must not be `wear:production` or `wear:beta`, whether it comes from
    `WEAR_TRACK` or a dispatch's `wear_track`. Then it prints every track with its codes and
    decides: no tracks, or an `absent` track → FAIL, printing every id; `1_000_000 +` the TOML
@@ -573,9 +574,9 @@ otherwise ship without overwriting them ([release-flow.md](release-flow.md) §8.
 
 **Store screenshots.** `fastlane/metadata-wear/android/en-US/images/wearScreenshots/`, never the
 phone tree, where a rejected image would fail the phone release. They are captured by
-`documentation/wear-emulator-acceptance/store_screenshots.py` from a 240dp API 36 round AVD made by
-`prepare_avd.py`, running the store-flavored debug build on synthetic fixtures (see that directory's
-README). `.github/scripts/assert_store_screenshots.py` checks each PNG's chunks: colour type 2 (RGB,
+`documentation/wear-emulator-acceptance/store_screenshots.rb` from a 240dp API 36 round AVD made by
+`prepare_avd.rb`, running the store-flavored debug build on synthetic fixtures (see that directory's
+README). `.github/scripts/assert_store_screenshots.rb` checks each PNG's chunks: colour type 2 (RGB,
 no alpha), no `tRNS`, square, at least 384 px, and names `N_<language>.png` numbered in supply's
 lexical upload order. The `Release bundle identity` job runs its `--self-test` and then the
 directory, printing the file count; zero files fails.
@@ -588,7 +589,7 @@ anything the repository also holds ([wear-release-pipeline.md](feature-specs/wea
 §8). Both deploy lanes therefore check the listing before they upload, through
 `assert_no_listing_drift` in `fastlane/Fastfile`:
 
-1. `.github/scripts/listing_drift.py plan` lists the compared items: exactly what the lane uploads,
+1. `.github/scripts/listing_drift.rb plan` lists the compared items: exactly what the lane uploads,
    mirroring supply's own selection. Phone: per language, every text field and every image and
    screenshot type present, so today en-US has 4 text fields, the icon, the feature graphic and
    3 screenshot types, and ru-RU has its 4 text fields (its loose images are never uploaded). Wear:
@@ -596,7 +597,7 @@ anything the repository also holds ([wear-release-pipeline.md](feature-specs/wea
 2. `fastlane/play_state.rb` reads Play's value of exactly those items in a read-only edit that is
    always deleted: text through `listing_for_language`, images as ordered sha256 lists through
    `fetch_images`.
-3. `listing_drift.py decide` compares each item three ways. Base is the metadata at the latest
+3. `listing_drift.rb decide` compares each item three ways. Base is the metadata at the latest
    `release-v.*` tag reachable from the deployed commit, excluding the tag of the version being
    deployed (the Wear job runs after that tag exists); a path absent there is empty. Local is the
    deployed commit; since supply uploads the working tree, the working tree must hold exactly the
@@ -606,10 +607,10 @@ anything the repository also holds ([wear-release-pipeline.md](feature-specs/wea
    trailing empty lines dropped. Exit 0: no drift. Exit 1: DRIFT. Exit 2: the check could not run.
 4. On DRIFT the lane stops before any upload, printing text diffs and hash lists. Under
    `build/listing-drift/<role>/` it leaves Play's state of the drifted items laid out like the
-   metadata tree: text written by `listing_drift.py`, images downloaded by `play_state.rb`, which
+   metadata tree: text written by `listing_drift.rb`, images downloaded by `play_state.rb`, which
    also records each file's sha256 next to the API's in `fetched.json` (evidence for the spec's
    ASM-1). `adopt.json` lists the repository files each drifted image item replaces, and
-   `listing_drift.py adopt --out <artifact>` applies the artifact: it deletes those files, then
+   `listing_drift.rb adopt --out <artifact>` applies the artifact: it deletes those files, then
    copies Play's files in, so an image type Play emptied or shortened is removed locally too. Only
    drifted items are included, so adopting cannot undo a repository change to another item.
 
@@ -625,7 +626,7 @@ a name the run already holds, and a "Re-run failed jobs" attempt keeps the earli
 artifacts: a fixed name would turn a successful re-run red at its last step, and a red phone
 `deploy` skips `deploy_wear`. Recovery is in [release-flow.md](release-flow.md) §8.10.
 
-`listing_drift.py --self-test` builds a throwaway git repository with two tagged releases and
+`listing_drift.rb --self-test` builds a throwaway git repository with two tagged releases and
 covers OK, DRIFT, override and FAIL: a Console edit, a repository change, a match with local, a
 reordered screenshot set, the override, a normalisation-only difference, the exclusion of the tag
 being deployed, a Wear path absent at base, a reader gap, an edited compared file, untracked
@@ -640,7 +641,7 @@ Two helpers decide whether a release can go on once `master` requires verified s
 ([release-signing.md](feature-specs/release-signing.md) §4.2, §4.3). Their self-tests run next to
 the others in the `Release bundle identity` job's "Self-test the release decision helpers" step.
 
-`.github/scripts/release_bump_guard.py --commit <json> --parent <sha> --path <path>` decides on the
+`.github/scripts/release_bump_guard.rb --commit <json> --parent <sha> --path <path>` decides on the
 REST commit that `cut_release.yml` reads back after making the bump commit. `DECISION PASS` (exit 0)
 needs `commit.verification.verified` true, the source head as the only parent, and
 `gradle/libs.versions.toml` as the only file, `modified`. `DECISION RETRY` (exit 3) means that
@@ -651,7 +652,7 @@ cut runs it from a sparse checkout of the dispatch ref into `.ci`, because the s
 it until this change reaches it. `--self-test` runs 9 fixtures: a pass, an unsigned commit, both
 retry reasons, two parents, another parent, two files, another file and an added file.
 
-`.github/scripts/release_pr_guard.py --pr <json> --head <sha>` decides on
+`.github/scripts/release_pr_guard.rb --pr <json> --head <sha>` decides on
 `gh pr view <n> --json number,mergeable,mergeStateStatus,headRefOid`. PASS needs `mergeable`
 `MERGEABLE`, `mergeStateStatus` `CLEAN`, `HAS_HOOKS` or `UNSTABLE`, and the pinned SHA as the head;
 RETRY means either field is `UNKNOWN` with the head matching; anything else fails, printing every

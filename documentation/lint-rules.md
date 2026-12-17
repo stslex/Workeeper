@@ -725,7 +725,7 @@ paired transport's `feature/wear-bridge/.../transport/WearRpcListenerService.kt`
 `app/wear/.../transport/PhoneChangeListenerService.kt`. Workout payloads cross between phone and
 watch only through the first two; the other two carry a message with no workout data. Widening the
 list is a privacy decision. Both detekt rules exclude the four files by rule-level `excludes`
-entries of the form `**/<full repository path>`, and `assert_wear_transport_gate.py` is the
+entries of the form `**/<full repository path>`, and `wearTransportGate` is the
 exact-path authority.
 
 The rule is one half of that gate. `ForbiddenImport` in `lint-rules/detekt.yml` owns the other half
@@ -778,7 +778,7 @@ build-file edit to review. Measured on a real source file: with a reflective loa
 `@Suppress("WearDataLayerApiRule")` present, `:app:wear:detekt` reports **BUILD SUCCESSFUL**.
 
 The second layer is therefore not a detekt rule at all —
-`.github/scripts/assert_wear_transport_gate.py`, run in `android_build_unified.yml`. It scans every
+`./gradlew -p lint-rules/project-checks wearTransportGate`, run in `android_build_unified.yml`. It scans every
 tracked `.kt`/`.kts` file for the package name as text, on a package boundary, rejects any
 `@Suppress` naming an id that would silence either half of the gate (rule ids, rule-set ids,
 detekt's `detekt:`/`detekt.` spellings, blanket `ALL`), and **rejects any tracked `.java` file
