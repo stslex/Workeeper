@@ -1,8 +1,13 @@
 # Agents project context
 
 Project context for OpenAI Codex / Cursor agents (and any other tool that follows the
-`AGENTS.md` convention) working in this repository. Treat the documents under
-[documentation/](documentation/) as the source of truth; do not duplicate their content here.
+`AGENTS.md` convention) working in this repository.
+
+Use the [OpenSpec index](openspec/coverage.md) to find current requirements in
+[openspec/specs/](openspec/specs/). Read [the change workflow](openspec/README.md)
+before proposing behavior changes. [Documentation](documentation/) owns procedures,
+rationale, historical decisions and areas awaiting transfer. Report conflicts with
+the implementation and tests. Keep planned changes separate from accepted behavior.
 
 ## Common Gradle commands
 
@@ -146,7 +151,7 @@ more could move — recovered **133 lines of the 502**, taking the marginal rate
 four times the tree, after deliberate effort against it. Cleanup cannot catch up with a writing
 habit, so the categories have to apply while the comment is being typed.
 
-**`detekt --auto-correct` needs `--no-configuration-cache` or it reports without rewriting.** With the
+**`detekt --auto-correct --no-configuration-cache` needs `--no-configuration-cache` or it reports without rewriting.** With the
 configuration cache on, the run reports the same findings and changes not one byte, so the fix looks
 like it failed to work rather than like it never ran. Same family as the `FROM-CACHE` note above and
 §27's: a Gradle cache making a task's *evidence* answer for a task that did not execute. Note also
