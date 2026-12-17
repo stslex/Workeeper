@@ -1,0 +1,40 @@
+# Spec Delta
+
+## Purpose
+
+Organize templates and exercises using reusable names and optional filters.
+
+## ADDED Requirements
+
+### Requirement: Tag identity
+
+Editors SHALL reuse a matching SQLite NOCASE tag and avoid duplicate selection.
+
+#### Scenario: Late creation
+
+- **WHEN** the created tag resolves to an already selected identity
+- **THEN** the editor retains one chip for it
+
+#### Scenario: Exercise limit
+
+- **WHEN** ten tags are already selected in an exercise draft
+- **THEN** adding another is refused and the limit is surfaced
+
+### Requirement: Any matching tag
+
+Both libraries SHALL return an item once if it has any selected tag and remove the restriction when no tags are selected.
+
+#### Scenario: Disjoint matches
+
+- **WHEN** one item has only A and another only B and both tags are selected
+- **THEN** both items qualify
+
+#### Scenario: Overlapping matches
+
+- **WHEN** a single item carries both selected tags
+- **THEN** only one row appears
+
+#### Scenario: Clear
+
+- **WHEN** the user clears all filters
+- **THEN** the full eligible list returns
