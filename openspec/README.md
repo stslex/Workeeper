@@ -2,7 +2,8 @@
 
 Start with the [coverage index](coverage.md). Each capability owns one set of current requirements
 in [specs](specs/). A scenario describes an observable outcome. A scenario alone does not establish
-a passing test. See the baseline design records for source and test references.
+a passing test. Find the [scenario evidence](verification/README.md) for the exact check or gap.
+The baseline design records preserve sources and limitations at import time.
 
 ## Finding an answer
 
@@ -34,8 +35,9 @@ review and delivery. Write repository artifacts in English.
   specs and update [coverage](coverage.md) in the same PR. Keep new capabilities indexed and
   remove retired ones from the current inventory. Preserve historical records. Keep module
   and workflow ownership rows in step with settings.gradle.kts and GitHub Actions.
-- Run `python3 .github/scripts/check_openspec.py` from the repository root. This checks structure
-  and inventory. Reviewers still compare scenarios with implementation and tests.
+- Update the [evidence table](verification/README.md) when a scenario or its check changes.
+  Run `python3 .github/scripts/check_openspec.py` from the repository root. This checks structure,
+  inventory and references. Reviewers still compare scenarios with implementation and tests.
   The maintainer merges the PR.
 
 ## Reading the initial import

@@ -56,3 +56,12 @@ Non-master PRs SHALL compare the appearance contract against the merge base with
 
 - **WHEN** the known negative passes
 - **THEN** the mockup gate fails
+
+### Requirement: Mockup negative control
+
+The known negative SHALL reproduce the specific zero-width navigation failure before its nonzero exit is accepted.
+
+#### Scenario: Unrelated failure
+
+- **WHEN** the negative exits unsuccessfully without measuring the zero-width pill
+- **THEN** the workflow rejects the control

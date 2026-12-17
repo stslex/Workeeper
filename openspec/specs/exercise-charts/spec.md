@@ -47,3 +47,12 @@ Weighted charts SHALL support heaviest load, best set volume and total session v
 
 - **WHEN** the session-volume aggregation receives sets of five and eight reps
 - **THEN** session volume is thirteen repetitions
+
+### Requirement: Chart response ownership
+
+A chart response SHALL update the readout only while the exercise, preset and metric still match the request.
+
+#### Scenario: Late response
+
+- **WHEN** an earlier chart load returns after a different metric is selected
+- **THEN** the outdated data does not replace the current chart

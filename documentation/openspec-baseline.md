@@ -17,6 +17,10 @@ retain their original decisions and execution records, including outdated status
 The application verification runs belong to the PR. Treat a host unit test, a simulator run, an
 installed-app test, device-target linking and a physical-device trial as distinct evidence.
 
+The [scenario matrix](../openspec/verification/README.md) records the later source audit.
+It distinguishes automated checks from partial evidence and gaps for each current scenario.
+The original import remains available in the 40 baseline archives.
+
 ## Reconciled findings
 
 | Subject | Observation and disposition |
@@ -28,6 +32,7 @@ installed-app test, device-target linking and a physical-device trial as distinc
 | [Wear controller](../openspec/specs/wear-controller/spec.md) | The protocol supports selecting targets and changing skip state. The Store and controller do not expose all actions in the Phase 2 exercise-list proposal. |
 | [Architecture](../openspec/specs/feature-boundaries/spec.md) | The use-case convention applies to new orchestration. Existing direct orchestration in SingleTrainingInteractorImpl.archive and LiveWorkoutInteractorImpl.loadSession is recorded as drift. |
 | [Local hook](../openspec/specs/static-analysis/spec.md) | The staged ACMR Kotlin selector runs Detekt and exits before Lint. Agent entry points now agree on that condition. |
+| [Mutation controls](../openspec/specs/test-evidence/spec.md) | The required byte preservation is stronger than the current [harness](mockups/mutation_harness.py) check. An isolated probe of `case` interrupted the first subprocess call after editing a disposable UTF-8 file. LF input was byte-identical after cleanup. CRLF input became LF and the decoded-text assertion still passed. No repository file or Gradle process was used for this probe. Preserve the byte requirement and track the discrepancy. |
 
 ## Separate verification backlog
 
@@ -41,6 +46,7 @@ These checks remain distinct from the baseline. They are not claims of confirmed
 | iOS | Qualify camera, library and a complete workout on physical hardware. Keep signing, TestFlight and App Store acceptance separate. |
 | Wear | Qualify the paired physical devices, notification availability and timeouts. Wire tests and UI fixtures cannot establish real link performance. |
 | Visual checks | Audit independent golden-gate attachment and nested images before relying on coverage for a newly added module. |
+| Mutation harness | Add CRLF and interrupted-run fixtures and verify restoration against the original bytes. Use an independent byte snapshot for non-LF files until this is addressed. |
 
 See [technical debt](tech-debt.md) for the existing register. No backlog item grants
 implementation, merge or release approval.

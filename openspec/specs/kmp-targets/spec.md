@@ -42,3 +42,12 @@ Android host and device test sources SHALL be owned by their real compilations a
 
 - **WHEN** the Compose library has no screenshot plugin
 - **THEN** screenshot compatibility tasks are not required for it
+
+### Requirement: Native target inventory
+
+Native target verification SHALL reject an extra configured Native target even when every required target is present.
+
+#### Scenario: Unexpected target
+
+- **WHEN** a checked project adds a Native target outside the declared set
+- **THEN** the Native target check fails

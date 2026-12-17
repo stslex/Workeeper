@@ -24,3 +24,12 @@ The phone SHALL validate command identity, target and authority and commit a suc
 
 - **WHEN** a fresh mutation arrives at the 120-second grant boundary
 - **THEN** the expired authority is refused
+
+### Requirement: Durable replay
+
+A recognized successful mutation SHALL remain idempotent after its original authority expires.
+
+#### Scenario: Replay after expiry
+
+- **WHEN** an identical committed command returns after expiry and its receipt is still current
+- **THEN** the phone acknowledges the prior result without reapplying the workout mutation or advancing its revision

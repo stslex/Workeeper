@@ -57,3 +57,12 @@ Back SHALL protect unsaved changes and respect an outstanding save.
 
 - **WHEN** the user tries to undo a removal during the write
 - **THEN** the pending save keeps its original input
+
+### Requirement: Description limit
+
+The exercise draft SHALL keep at most the first 2,000 UTF-16 code units of description input.
+
+#### Scenario: Long exercise description
+
+- **WHEN** a description contains 2,001 ASCII characters
+- **THEN** only the first 2,000 remain in the draft

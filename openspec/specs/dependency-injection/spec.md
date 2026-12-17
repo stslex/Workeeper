@@ -33,3 +33,12 @@ The Store binding SHALL remain unscoped in Metro and the current ViewModel store
 
 - **WHEN** the entry owner is cleared
 - **THEN** its Store can be released independently of the app graph
+
+### Requirement: Android graph identity
+
+The Android application graph SHALL retain its own analytics holder across repeated lookups.
+
+#### Scenario: Second graph
+
+- **WHEN** two independently constructed application graphs each resolve their analytics holder
+- **THEN** the two holders are distinct instances

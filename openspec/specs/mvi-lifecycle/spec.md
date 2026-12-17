@@ -28,3 +28,12 @@ Feature jobs SHALL remain descendants of the serving generation and participate 
 
 - **WHEN** a feature still has asynchronous work
 - **THEN** the generation cannot finish joining while its descendant is still active
+
+### Requirement: Ordinary disposal
+
+Disposing an initialized Store SHALL end its own work without cancelling the serving application generation.
+
+#### Scenario: Local jobs
+
+- **WHEN** a screen is disposed while the app generation is still serving
+- **THEN** the Store jobs are cancelled and the application generation stays active

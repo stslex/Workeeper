@@ -61,3 +61,17 @@ Covered Compose code SHALL collect paged content with collectAsItems() and keep 
 
 - **WHEN** a translated label uses a restricted numeric style
 - **THEN** the typography rule flags the mismatch
+
+### Requirement: Preview contracts
+
+A checked preview SHALL render its declared subject inside the required theme scope.
+
+#### Scenario: Substituted preview
+
+- **WHEN** a checked preview renders a different subject from the one declared
+- **THEN** the preview contract check fails
+
+#### Scenario: Local theme substitute
+
+- **WHEN** a preview defines its own function with the expected theme name
+- **THEN** the local function cannot satisfy the required theme scope

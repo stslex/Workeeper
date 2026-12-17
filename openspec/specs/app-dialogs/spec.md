@@ -28,3 +28,12 @@ Acknowledgement SHALL clear only the matching pending owner and preserve newer m
 
 - **WHEN** a persisted notice has not been acknowledged
 - **THEN** it can appear again on launch
+
+### Requirement: Unknown restore reason
+
+The dialog resolver SHALL surface a pending restore failure even when its reason cannot be read.
+
+#### Scenario: Unrecognized reason
+
+- **WHEN** the persisted reason has an unknown name
+- **THEN** the failure appears with the generic unknown reason

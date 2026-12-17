@@ -9,8 +9,11 @@ and introduces the OpenSpec workflow in this PR.
 Shared screen behavior applies to Android and the iOS host unless a platform limit is stated.
 Drive and the Wear companion require Android. A reference to a test is evidence of test design.
 See [verification notes](../documentation/openspec-baseline.md) for gaps and targeted checks.
+Use the [scenario matrix](verification/README.md) to find individual checks and their limits.
 
 ## Workouts and application screens
+
+[Scenario evidence for workouts and screens](verification/workouts.md)
 
 | Responsibility | Current contracts | Import evidence |
 | --- | --- | --- |
@@ -31,6 +34,8 @@ See [verification notes](../documentation/openspec-baseline.md) for gaps and tar
 
 ## Data and runtime
 
+[Scenario evidence for storage and runtime](verification/data.md)
+
 | Responsibility | Current contracts | Import evidence |
 | --- | --- | --- |
 | Relational workout data | [workout-data](specs/workout-data/spec.md) | [baseline-data-model](changes/archive/2026-12-17-baseline-data-model/design.md) |
@@ -45,6 +50,8 @@ See [verification notes](../documentation/openspec-baseline.md) for gaps and tar
 
 ## Platform services
 
+[Scenario evidence for platform services](verification/platforms.md)
+
 | Responsibility | Current contracts | Import evidence |
 | --- | --- | --- |
 | Android launch and platform services | [android-host](specs/android-host/spec.md) | [baseline-android](changes/archive/2026-12-17-baseline-android/design.md) |
@@ -55,6 +62,8 @@ See [verification notes](../documentation/openspec-baseline.md) for gaps and tar
 | Wear OS synchronization | [wear-sync](specs/wear-sync/spec.md), [wear-cache](specs/wear-cache/spec.md) | [baseline-wear-sync](changes/archive/2026-12-17-baseline-wear-sync/design.md) |
 
 ## Engineering and delivery
+
+[Scenario evidence for engineering and delivery](verification/engineering.md)
 
 | Responsibility | Current contracts | Import evidence |
 | --- | --- | --- |

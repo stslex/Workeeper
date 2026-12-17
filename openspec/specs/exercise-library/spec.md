@@ -47,3 +47,12 @@ Long press SHALL start selection and subsequent item toggles SHALL change member
 
 - **WHEN** the user exits selection
 - **THEN** normal item navigation resumes
+
+### Requirement: Empty selection results
+
+While selection is active, an empty result SHALL retain the selection count and offer Clear filter only if a tag filter is applied.
+
+#### Scenario: Hidden selected exercises
+
+- **WHEN** a tag filter leaves no visible exercises in selection mode
+- **THEN** the selection count and Clear filter are displayed together

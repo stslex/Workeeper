@@ -33,3 +33,17 @@ Returning a typed result SHALL deliver it to the waiting consumer once and clear
 
 - **WHEN** the editor leaves without saving
 - **THEN** the caller receives no save instruction
+
+### Requirement: Pending result lifetime
+
+Ordinary navigation and plain Back SHALL clear pending results. Returning a typed result SHALL leave unrelated channels intact.
+
+#### Scenario: Abandoned result
+
+- **WHEN** a plain Back command is issued with a pending result
+- **THEN** the earlier result is no longer available
+
+#### Scenario: Independent destinations
+
+- **WHEN** one destination returns a result while another channel holds an unread value
+- **THEN** the unrelated value remains available

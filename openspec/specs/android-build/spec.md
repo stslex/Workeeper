@@ -37,3 +37,17 @@ Release builds SHALL apply optimization and resource shrinking. Performance evid
 
 - **WHEN** a navigation timing claim is made for shipped behavior
 - **THEN** a debug-only run is insufficient to support it
+
+### Requirement: Manifest checks for paired releases
+
+Release checks SHALL require the watch hardware feature only in the Wear bundle and the non-standalone marker on Wear. Both bundles SHALL exclude the prohibited advertising permissions and explicitly disable advertising ID collection.
+
+#### Scenario: Standalone watch
+
+- **WHEN** the Wear manifest declares a standalone application
+- **THEN** release identity validation fails
+
+#### Scenario: Advertising collection
+
+- **WHEN** a release manifest enables advertising ID collection or requests a prohibited advertising permission
+- **THEN** the release check fails for that role

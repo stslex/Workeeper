@@ -70,3 +70,12 @@ The session SHALL reconcile matching watch writes received during loading and pe
 
 - **WHEN** a temporarily removed exercise receives an update before undo
 - **THEN** restoration includes the update
+
+### Requirement: Concurrent skip requests
+
+A phone menu action SHALL preserve its original skip or return intent when an external write arrives before the tap.
+
+#### Scenario: Already skipped on the watch
+
+- **WHEN** the phone still offers Skip after the watch has skipped the exercise
+- **THEN** choosing Skip leaves the exercise skipped without another write

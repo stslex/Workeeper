@@ -49,6 +49,59 @@ def check_baselines(index):
         compare(name, declared, captured)
 
 
+def scenario_titles(capability):
+    spec = openspec("show", capability, "--type", "spec")
+    return [s["name"] for r in spec["requirements"] for s in r["scenarios"]]
+
+
+def check_scenarios(root, inventory):
+    """Compare the live specs with their evidence tables, excluding proposals and archives."""
+    tables = root / "openspec/verification"
+    expected = set()
+    for capability, titles in inventory.items():
+        for title in titles:
+            key = (capability, title)
+            if key in expected:
+                raise SystemExit(f"Duplicate scenario title in {capability}: {title}")
+            expected.add(key)
+
+    indexed = []
+    sources = {}
+    for page in sorted(tables.glob("*.md")):
+        if page.name == "README.md":
+            continue
+        capability = None
+        for number, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1):
+            where = f"{page}:{number}"
+            if line.startswith("## "):
+                heading = re.fullmatch(r"## \[([^\]]+)\]\(\.\./specs/\1/spec\.md\)", line)
+                if not heading or heading[1] not in inventory:
+                    raise SystemExit(f"{where}: Invalid capability heading")
+                capability = heading[1]
+            if not line.startswith("|") or line.startswith(("| Scenario | Coverage |", "| --- | --- |")):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if not capability or len(cells) != 4 or not all(cells):
+                raise SystemExit(f"{where}: Expected a scenario, coverage, evidence and explanation")
+            title, status, evidence, _ = cells
+            indexed.append((capability, title))
+            if status == "Gap" and evidence == "—":
+                continue
+            ref = re.fullmatch(r"\[([^\]]+)\]\(\.\./\.\./([^()]+)\) `([^`]+)`", evidence)
+            if status not in {"Automated", "Partial"} or not ref:
+                raise SystemExit(f"{where}: Invalid coverage or evidence for {title}")
+            label, filename, anchor = ref.groups()
+            source = (root / filename).resolve()
+            if not source.is_relative_to(root) or not source.is_file() or source.name != label:
+                raise SystemExit(f"{where}: Invalid evidence path: {filename}")
+            if source not in sources:
+                sources[source] = source.read_text(encoding="utf-8")
+            if anchor not in sources[source]:
+                raise SystemExit(f"{where}: Missing evidence anchor in {filename}: {anchor}")
+    compare("Scenario", indexed, expected)
+    return len(indexed)
+
+
 def check():
     report = openspec("doctor")
     if not report["root"]["healthy"] or Path(report["root"]["path"]).resolve() != Path.cwd():
@@ -65,6 +118,7 @@ def check():
     compare("Workflow", re.findall(r"\]\(\.\./\.github/workflows/([^()]+)\)", index), workflows)
 
     check_baselines(index)
+    scenarios = check_scenarios(Path.cwd(), {cap: scenario_titles(cap) for cap in sorted(actual)})
     for owner, contracts in re.findall(r"^\| ([^|\n]+) \| ([^|\n]+) \|$", index, re.M):
         ids = re.findall(r"`([^`]+)`", contracts)
         if (owner.startswith(("`:", "[")) or ids) and (not ids or set(ids) - actual):
@@ -76,7 +130,8 @@ def check():
         result = subprocess.run(["openspec", "validate", scope, "--strict", "--no-interactive"])
         if result.returncode:
             raise SystemExit(result.returncode)
-    print(f"Verified {len(actual)} capabilities, {len(modules)} modules and {len(workflows)} workflows")
+    print(f"Verified {len(actual)} capabilities, {scenarios} scenarios, "
+          f"{len(modules)} modules and {len(workflows)} workflows")
 
 
 if __name__ == "__main__":

@@ -42,3 +42,12 @@ Text fields SHALL expose their labels and current errors. Reorderable items SHAL
 
 - **WHEN** the first of several items is focused
 - **THEN** Move down is available and Move up is absent
+
+### Requirement: Snackbar completion
+
+An undo snackbar SHALL run its dismissal callback on timeout and avoid running that callback after the user takes the action.
+
+#### Scenario: Timeout without a choice
+
+- **WHEN** a snackbar reaches its timeout without an action
+- **THEN** the dismissal callback runs once and the action callback does not run
